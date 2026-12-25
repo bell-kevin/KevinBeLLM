@@ -174,7 +174,9 @@ def _validate_messages(value: Any) -> list[dict[str, Any]]:
             f"messages must contain between 1 and {MAX_MESSAGES} items",
             param="messages",
         )
-    allowed_roles = {"system", "developer", "user", "assistant", "tool"}
+    # Tuples here and for response_format: a client can send a list or an object, and
+    # looking one of those up in a set raises TypeError.
+    allowed_roles = ("system", "developer", "user", "assistant", "tool")
     for index, message in enumerate(value):
         if not isinstance(message, dict) or set(message) - _ALLOWED_MESSAGE_KEYS:
             raise GatewayRequestError("A message is invalid", param=f"messages.{index}")
@@ -425,10 +427,10 @@ def validate_chat_body(payload: Any, settings: Settings) -> dict[str, Any]:
 
     if "response_format" in payload:
         response_format = payload["response_format"]
-        if not isinstance(response_format, dict) or response_format.get("type") not in {
+        if not isinstance(response_format, dict) or response_format.get("type") not in (
             "text",
             "json_object",
-        }:
+        ):
             raise GatewayRequestError("response_format is invalid", param="response_format")
         result["response_format"] = {"type": response_format["type"]}
 

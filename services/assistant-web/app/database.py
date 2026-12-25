@@ -15,6 +15,9 @@ import aiosqlite
 
 from .security import new_api_token, new_session_token, session_digest, valid_api_token
 
+# SQLite raises OverflowError when it is given a larger number.
+SQLITE_MAX_INTEGER = 2**63 - 1
+
 
 @dataclass(frozen=True, slots=True)
 class User:

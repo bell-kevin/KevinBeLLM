@@ -85,7 +85,10 @@ def csrf_token(session_token: str) -> str:
 
 def check_csrf(session_token: str, supplied: str | None) -> None:
     expected = csrf_token(session_token)
-    if not supplied or not secrets.compare_digest(expected, supplied):
+    # compare_digest only takes bytes when the text may hold accents.
+    if not supplied or not secrets.compare_digest(
+        expected.encode("utf-8"), supplied.encode("utf-8")
+    ):
         raise HTTPException(status_code=403, detail="CSRF validation failed")
 
 
