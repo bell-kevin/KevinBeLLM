@@ -6,6 +6,7 @@ import pytest
 import asyncio
 
 import httpx
+from fastapi import HTTPException
 from starlette.requests import Request
 
 from app.tools import (
@@ -16,8 +17,9 @@ from app.tools import (
     _validated_page_url,
     safe_fetch_page,
 )
-from app.security import check_request_origin
-from app.main import MAX_REQUEST_BYTES, RequestBodyLimitMiddleware
+from app.config import STATIC_DIR
+from app.security import check_csrf, check_request_origin
+from app.main import MAX_REQUEST_BYTES, RequestBodyLimitMiddleware, _safe_static_file
 
 
 @pytest.mark.parametrize(
@@ -204,3 +206,14 @@ def test_declared_oversize_is_rejected_without_reading() -> None:
     assert not inner_called
     assert not receive_called
     assert sent[0]["status"] == 413
+
+
+@pytest.mark.parametrize("name", ["a" * 256, "null\0character", "../app/main.py"])
+def test_impossible_or_outside_file_names_are_not_served(name: str) -> None:
+    assert _safe_static_file(STATIC_DIR / name, STATIC_DIR) is None
+
+
+def test_accented_csrf_token_is_refused() -> None:
+    with pytest.raises(HTTPException) as refusal:
+        check_csrf("s" * 43, "\u00e9" * 64)
+    assert refusal.value.status_code == 403

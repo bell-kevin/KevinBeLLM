@@ -629,6 +629,18 @@ def test_zoo_rejects_invalid_nonstandard_sampling_fields(
     assert invalid.value.param == field
 
 
+@pytest.mark.parametrize("wrong_type", [[], {}])
+def test_zoo_rejects_lists_and_objects_where_a_word_belongs(tmp_path, wrong_type) -> None:
+    message = {"role": "user", "content": "Hello"}
+    base = {"model": "kevinbellm-27b", "messages": [message]}
+    for body in (
+        {**base, "messages": [{**message, "role": wrong_type}]},
+        {**base, "response_format": {"type": wrong_type}},
+    ):
+        with pytest.raises(GatewayRequestError):
+            validate_chat_body(body, _settings(tmp_path))
+
+
 def test_zoo_reasoning_budget_reserves_answer_room_at_every_allowance() -> None:
     from app.openai_gateway import reasoning_budget_tokens
 

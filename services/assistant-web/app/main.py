@@ -23,7 +23,7 @@ from .assistant import (
     run_chat,
 )
 from .config import STATIC_DIR, Settings, load_settings
-from .database import Database, User
+from .database import SQLITE_MAX_INTEGER, Database, User
 from .openai_gateway import (
     OPENAI_MAX_REQUEST_BYTES,
     OPENAI_MAX_RESPONSE_BYTES,
@@ -480,11 +480,12 @@ def _safe_static_file(path: Path, static_dir: Path) -> Path | None:
     try:
         resolved = path.resolve()
         root = static_dir.resolve()
-    except OSError:
+        if resolved != root and root not in resolved.parents:
+            return None
+        return resolved if resolved.is_file() else None
+    except (OSError, ValueError):
+        # A name longer than Linux allows, or one with a null character, is no file.
         return None
-    if resolved != root and root not in resolved.parents:
-        return None
-    return resolved if resolved.is_file() else None
 
 
 async def _close_upstream_response(response: httpx.Response) -> None:
@@ -834,7 +835,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         user: Annotated[User, Depends(require_user)],
         _csrf: Annotated[None, Depends(require_csrf)],
     ) -> Response:
-        if token_id < 1 or not await database.delete_api_token(user.id, token_id):
+        if not 1 <= token_id <= SQLITE_MAX_INTEGER or not await database.delete_api_token(
+            user.id, token_id
+        ):
             raise HTTPException(status_code=404, detail="API token not found")
         for task in tuple(request.app.state.active_chats.get(user.id, ())):
             task.cancel()

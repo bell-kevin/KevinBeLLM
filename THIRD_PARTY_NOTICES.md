@@ -28,6 +28,7 @@ The table inventories this deployment.
 | aiosqlite | 0.22.1 | MIT | <https://github.com/omnilib/aiosqlite> |
 | argon2-cffi | 25.1.0 | MIT | <https://github.com/hynek/argon2-cffi> |
 | pytest (development only) | 9.0.3 | MIT | <https://github.com/pytest-dev/pytest> |
+| Schemathesis (development only) | 4.36.5 | MIT | <https://github.com/schemathesis/schemathesis> |
 
 The two Python base images are pinned by digest. Direct and transitive Python
 packages are pinned with distribution hashes in the checked-in lock files; the
