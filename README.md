@@ -404,7 +404,12 @@ GitHub Actions runs on pull requests and on pushes to `main`, with pinned action
 digests and no persisted credentials. It installs the assistant's locked test
 dependencies with `--require-hashes` and then runs:
 
-- `pytest` for the assistant service;
+- `pytest` for the assistant service. This includes
+  [Schemathesis](https://github.com/schemathesis/schemathesis), which sends a few
+  thousand generated requests to every route and fails if one crashes the server or
+  gets past the sign-in. It calls the app in memory with a temporary database and a
+  stand-in model, blocks network connections, and sends the same requests every run.
+  The app still publishes no OpenAPI description;
 - `node --check` for the browser scripts and `node --test` for the Markdown
   renderer;
 - `bash -n` over every tracked shell script, and a PowerShell parse check over
