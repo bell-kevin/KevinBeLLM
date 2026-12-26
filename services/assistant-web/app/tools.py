@@ -730,7 +730,10 @@ async def _safe_fetch_page(
             title = _clean(page.title, 200) or hostname
             text = page.text
             if page.bare:
-                note = "This page shows almost no text without its scripts. Open another result."
+                note = (
+                    "This page shows little text without its scripts. If that is not enough, open "
+                    "another result."
+                )
         else:
             title = hostname
             text = " ".join(decoded.split())

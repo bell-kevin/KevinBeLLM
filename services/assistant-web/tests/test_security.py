@@ -185,7 +185,7 @@ def test_a_page_without_text_sends_the_model_on(monkeypatch) -> None:
     result = asyncio.run(
         _safe_fetch_page("https://www.msn.com/en-us/five-bowl-games-today/ar-AA1", 65_536, 2_000)
     )
-    assert "Open another result" in json.loads(result.content)["note"]
+    assert "open another result" in json.loads(result.content)["note"]
     assert result.sources[0]["title"] == "Five bowl games today (MSN)"
 
 
