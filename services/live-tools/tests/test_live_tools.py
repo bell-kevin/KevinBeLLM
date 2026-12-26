@@ -259,7 +259,11 @@ def test_weather_has_the_forecast_air_and_alerts(monkeypatch) -> None:
         "Flooding caused by excessive rainfall is expected."
     )
     assert report["alerts"]["active"][1]["until"] == "2026-12-27"
-    assert len(report["sources"]) == 3
+    forecast, air, alerts = report["sources"]
+    # Any answer about the weather uses the forecast, and only some use the other two.
+    assert forecast["about"] == []
+    assert "AQI" in air["about"]
+    assert "warning" in alerts["about"]
 
 
 def test_weather_says_which_part_is_missing(monkeypatch) -> None:
@@ -348,7 +352,11 @@ def test_an_article_by_its_name(monkeypatch) -> None:
         "Sinking of the Titanic",
     ]
     assert article["sources"] == [
-        {"name": "Wikipedia: Titanic", "url": "https://en.wikipedia.org/wiki/Titanic"}
+        {
+            "name": "Wikipedia: Titanic",
+            "url": "https://en.wikipedia.org/wiki/Titanic",
+            "about": ["Titanic"],
+        }
     ]
 
 

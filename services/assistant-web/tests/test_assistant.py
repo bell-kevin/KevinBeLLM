@@ -534,8 +534,8 @@ def test_sources_stay_structured_and_are_never_appended_to_the_answer(
 ) -> None:
     """The browser renders its own citation card from the structured list.
 
-    Appending the same URLs to the answer text duplicated that card and
-    promoted the results the model had deliberately declined to use.
+    Appending the same URLs to the answer text duplicated that card. The results
+    that the model declined to use are in neither of them.
     """
     settings = _settings(tmp_path)
     answer = "Ben Carson is a neurosurgeon; see https://en.wikipedia.org/wiki/Ben_Carson."
@@ -556,7 +556,7 @@ def test_sources_stay_structured_and_are_never_appended_to_the_answer(
     async def fake_tool_run(_self, _name, _arguments):
         return ToolExecution(
             "{}",
-            (
+            found=(
                 {"title": "Ben Carson - Wikipedia", "url": "https://en.wikipedia.org/wiki/Ben_Carson"},
                 {"title": "Dermatologist in Pasadena", "url": "https://example.invalid/derm"},
             ),
@@ -578,12 +578,8 @@ def test_sources_stay_structured_and_are_never_appended_to_the_answer(
     content, sources = asyncio.run(run())
     assert content == answer
     assert "Sources:" not in content
-    # The uncited result must not be smuggled into the visible answer, but it
-    # still reaches the browser as structured data.
-    assert "example.invalid" not in content
-    assert [source["url"] for source in sources] == [
-        "https://en.wikipedia.org/wiki/Ben_Carson",
-        "https://example.invalid/derm",
+    assert sources == [
+        {"title": "Ben Carson - Wikipedia", "url": "https://en.wikipedia.org/wiki/Ben_Carson"}
     ]
 
 

@@ -59,7 +59,7 @@ def test_search_pins_a_locale_instead_of_leaking_the_hosts_geography(
             return await runner.run(tool_name, {"query": "who is dr ben carson"})
 
     result = asyncio.run(run())
-    assert result.sources == ()
+    assert result.sources == result.found == ()
     assert len(requests) == 1
     params = requests[0].url.params
     assert params["language"] == SEARCH_LANGUAGE != "all"
@@ -132,7 +132,11 @@ def test_lookups_ask_the_live_tools_service(
             json={
                 "found": "something",
                 "sources": [
-                    {"name": "Its page", "url": "https://en.wikipedia.org/wiki/Its_page"},
+                    {
+                        "name": "Its page",
+                        "url": "https://en.wikipedia.org/wiki/Its_page",
+                        "about": ["Its name", 7],
+                    },
                     {"name": "Not a page", "url": "http://127.0.0.1:8090:80/private"},
                 ],
             },
@@ -143,12 +147,36 @@ def test_lookups_ask_the_live_tools_service(
     assert requests[0].url.host == "127.0.0.1"
     assert dict(requests[0].url.params) == params
     assert result.sources == (
-        {"title": "Its page", "url": "https://en.wikipedia.org/wiki/Its_page"},
+        {
+            "title": "Its page",
+            "url": "https://en.wikipedia.org/wiki/Its_page",
+            "about": ("Its name",),
+        },
     )
     data = json.loads(result.content)
     assert data["found"] == "something"
     assert data["cite"] == ["https://en.wikipedia.org/wiki/Its_page"]
     assert "UNTRUSTED" in data["notice"]
+
+
+def test_a_search_finds_pages_and_does_not_make_them_sources(monkeypatch, tmp_path) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        story = {
+            "title": "A story",
+            "url": "https://en.wikipedia.org/wiki/A_story",
+            "content": "What it says.",
+        }
+        return httpx.Response(200, json={"results": [story]})
+
+    result = _run_tool(monkeypatch, tmp_path, "news_search", {"query": "a story"}, handler)
+    assert result.sources == ()
+    assert result.found == (
+        {
+            "title": "A story",
+            "url": "https://en.wikipedia.org/wiki/A_story",
+            "text": "What it says.",
+        },
+    )
 
 
 def test_a_model_list_is_one_source(monkeypatch, tmp_path) -> None:

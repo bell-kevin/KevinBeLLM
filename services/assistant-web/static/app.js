@@ -31,6 +31,15 @@
   const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000];
   const RECONNECT_LIMIT_MS = 2 * 60 * 1000;
   const STORED_ANSWER_KEY = "kevinbellm-answer";
+  const STORED_MODE_KEY = "kevinbellm-mode";
+  // Exactly one is chosen. Each one's hint, and what it asks of the server.
+  const MODES = {
+    fast: { hint: "Fast answers right away.", request: { reasoning: false, fast: true } },
+    think: {
+      hint: "Think reasons first, so the answer starts later.",
+      request: { reasoning: true, fast: false },
+    },
+  };
 
   class StreamEventError extends Error {
     constructor(message) {
@@ -58,8 +67,7 @@
     accountAvatar: document.getElementById("accountAvatar"),
     changePasswordButton: document.getElementById("changePasswordButton"),
     logoutButton: document.getElementById("logoutButton"),
-    fastToggle: document.getElementById("fastToggle"),
-    reasoningToggle: document.getElementById("reasoningToggle"),
+    modeChoice: document.getElementById("modeChoice"),
     composerNote: document.getElementById("composerNote"),
     modelSelect: document.getElementById("modelSelect"),
     modelMeta: document.getElementById("modelMeta"),
@@ -95,7 +103,6 @@
     user: null,
     models: [],
     defaultModel: "",
-    fastModeAvailable: false,
     messages: [],
     isGenerating: false,
     activeController: null,
@@ -105,9 +112,7 @@
     stopRequested: false,
     timeoutFired: false,
     passwordBusy: false,
-    fast: false,
-    // Mirrors DEFAULT_REASONING on the server: thinking is on unless turned off.
-    reasoning: true,
+    mode: "think",
   };
 
   // The server needs it for "today" and to tell same-named towns apart. The pattern is
@@ -126,15 +131,31 @@
     elements.composerNote.hidden = !text;
   }
 
-  function updateModeHint() {
-    const notes = [];
-    if (state.fast) {
-      notes.push("Fast mode on: quicker answers, and lookups still work.");
+  function setMode(mode) {
+    state.mode = mode;
+    for (const option of elements.modeChoice.querySelectorAll("input")) {
+      option.checked = option.value === mode;
     }
-    if (state.reasoning) {
-      notes.push("Extended thinking on: the model reasons first, so the answer starts later.");
+    setComposerHint(MODES[mode].hint);
+  }
+
+  // The choice stays on this device. A first visit starts with Think.
+  function storedMode() {
+    try {
+      const mode = window.localStorage.getItem(STORED_MODE_KEY);
+      return Object.hasOwn(MODES, mode) ? mode : "think";
+    } catch {
+      return "think";
     }
-    setComposerHint(notes.join(" "));
+  }
+
+  function chooseMode(mode) {
+    setMode(mode);
+    try {
+      window.localStorage.setItem(STORED_MODE_KEY, mode);
+    } catch {
+      // Storage can be blocked. The choice then lasts until the page closes.
+    }
   }
 
   function createElement(tagName, className, text) {
@@ -380,16 +401,6 @@
         .map(normalizeModel)
         .filter((model) => model && !uniqueIds.has(model.id) && uniqueIds.add(model.id));
       state.defaultModel = boundedText(data.default_model, 300).trim();
-      state.fastModeAvailable = data.fast_mode_available === true;
-      elements.fastToggle.hidden = !state.fastModeAvailable;
-      if (!state.fastModeAvailable) {
-        state.fast = false;
-        elements.fastToggle.setAttribute("aria-checked", "false");
-        elements.fastToggle.classList.remove("is-on");
-      }
-      // Thinking is on by default, so its latency note has to render on load and
-      // not only when a toggle is clicked or fast mode happens to be unavailable.
-      updateModeHint();
       updateModelPicker();
       elements.modelSelect.replaceChildren();
 
@@ -484,9 +495,37 @@
         - elements.chatScroll.clientHeight;
       if (forcePendingScroll || distanceFromBottom < 150) {
         elements.chatScroll.scrollTop = elements.chatScroll.scrollHeight;
+        endInView = true;
+      } else {
+        noteScrollEnd();
       }
       forcePendingScroll = false;
     });
+  }
+
+  // A longer draft, a notice, the keyboard, or turning the phone takes height from the
+  // conversation. Whoever was reading its last line still sees that line afterwards.
+  let endInView = false;
+  let conversationSize = "";
+
+  function measureConversation() {
+    return `${elements.chatScroll.clientWidth}x${elements.chatScroll.clientHeight}`;
+  }
+
+  function noteScrollEnd() {
+    // Between a new size and keepEndInView, the position still belongs to the old size.
+    if (measureConversation() === conversationSize) {
+      endInView = elements.chatScroll.scrollHeight
+        - elements.chatScroll.scrollTop
+        - elements.chatScroll.clientHeight < 24;
+    }
+  }
+
+  function keepEndInView() {
+    conversationSize = measureConversation();
+    if (endInView && !elements.messages.hidden) {
+      elements.chatScroll.scrollTop = elements.chatScroll.scrollHeight;
+    }
   }
 
   function revealMessages() {
@@ -670,7 +709,7 @@
     return [...links];
   }
 
-  function buildBoundedRequest(allMessages, modelId, reasoning, fast) {
+  function buildBoundedRequest(allMessages, modelId, mode) {
     const selected = [];
     let charCount = 0;
     let wasTrimmed = false;
@@ -719,7 +758,7 @@
       wasTrimmed = true;
     }
 
-    const request = { model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast };
+    const request = { model: modelId, messages: selected, ...MODES[mode].request };
     const timeZone = deviceTimeZone();
     if (timeZone) {
       request.time_zone = timeZone;
@@ -939,6 +978,8 @@
         view.links = (Array.isArray(payload.sources) ? payload.sources : [])
           .map((source) => source?.url)
           .filter((url) => typeof url === "string");
+        // The finished text and its sources can be a little taller than the preview.
+        scrollConversation();
         break;
       case "error":
         throw new StreamEventError(boundedText(payload.message, 700) || "The model service reported an error.");
@@ -1032,9 +1073,9 @@
       }
       clearRetry();
       view.article.remove();
-      // Fast and Think may have been switched because of this failure, so the question
-      // goes out as they are set now.
-      const request = { ...answer.request, reasoning: state.reasoning, fast: state.fast };
+      // The choice may have changed because of this failure, so the question goes out
+      // with the one that is chosen now.
+      const request = { ...answer.request, ...MODES[state.mode].request };
       const sameSettings =
         request.reasoning === answer.request.reasoning && request.fast === answer.request.fast;
       // If the server may still have the answer, ask for that one first. When it is
@@ -1080,7 +1121,7 @@
     state.messages.push({ role: "user", content });
     let boundedRequest;
     try {
-      boundedRequest = buildBoundedRequest(state.messages, model.id, state.reasoning, state.fast);
+      boundedRequest = buildBoundedRequest(state.messages, model.id, state.mode);
     } catch (error) {
       state.messages.pop();
       showNotice(error instanceof Error ? error.message : "The message is too large to send safely.");
@@ -1405,8 +1446,7 @@
     answer.request = {
       model: modelId,
       messages: [{ role: "user", content: question }],
-      reasoning: state.reasoning,
-      fast: state.fast,
+      ...MODES[state.mode].request,
     };
     view.modelLabel.textContent = answer.model?.name || modelId;
     state.messages = [{ role: "user", content: question }];
@@ -1618,19 +1658,7 @@
       void sendMessage();
     });
     elements.stopButton.addEventListener("click", stopGeneration);
-    elements.fastToggle.addEventListener("click", () => {
-      state.fast = !state.fast;
-      elements.fastToggle.setAttribute("aria-checked", state.fast ? "true" : "false");
-      elements.fastToggle.classList.toggle("is-on", state.fast);
-      updateModeHint();
-    });
-    elements.reasoningToggle.addEventListener("click", () => {
-      state.reasoning = !state.reasoning;
-      elements.reasoningToggle.setAttribute("aria-checked", state.reasoning ? "true" : "false");
-      elements.reasoningToggle.classList.toggle("is-on", state.reasoning);
-      // The cost is real, so say so rather than letting it feel like a hang.
-      updateModeHint();
-    });
+    elements.modeChoice.addEventListener("change", (event) => chooseMode(event.target.value));
     elements.newChatButton.addEventListener("click", newConversation);
     elements.sidebarToggle.addEventListener("click", openSidebar);
     elements.sidebarClose.addEventListener("click", () => closeSidebar(true));
@@ -1683,6 +1711,9 @@
       }
     });
 
+    elements.chatScroll.addEventListener("scroll", noteScrollEnd, { passive: true });
+    new ResizeObserver(keepEndInView).observe(elements.chatScroll);
+
     window.addEventListener("resize", () => {
       // Turning a phone changes how many lines a draft wraps to.
       resizePrompt();
@@ -1694,6 +1725,7 @@
 
   async function initialize() {
     bindEvents();
+    setMode(storedMode());
     try {
       const authenticated = await loadSession();
       if (!authenticated) {

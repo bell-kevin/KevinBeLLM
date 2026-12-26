@@ -1328,7 +1328,8 @@ ul {
      tile at any text size, so every message still starts at the same edge. */
   grid-template-columns: minmax(var(--avatar-column), max-content) minmax(0, 1fr);
   column-gap: 14px;
-  padding: 36px 0 80px;
+  /* The last message brings its own space, and the message box is below, not on top. */
+  padding: 36px 0 0;
 }
 
 .message {
@@ -1704,6 +1705,7 @@ h6.md-heading {
   position: relative;
   display: flex;
   align-items: flex-end;
+  gap: 8px;
   min-height: 57px;
   padding: 8px 8px 8px 15px;
   background: var(--composer-bg);
@@ -2519,55 +2521,70 @@ h6.md-heading {
   }
 }
 
-/* Extended-thinking toggle and the streamed reasoning trace. */
-.reasoning-toggle {
+/* Fast or Think: two native radio buttons drawn as one control, like the theme switch. */
+.mode-choice {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
   flex: 0 0 auto;
   align-self: flex-end;
-  margin-bottom: 2px;
-  padding: 7px 12px;
+  gap: 2px;
+  padding: 3px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  background: transparent;
+}
+
+.mode-option {
+  position: relative;
+  display: inline-flex;
+}
+
+.mode-option input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.mode-option-body {
+  padding: 7px 13px;
   color: var(--muted);
-  font: inherit;
+  border: 1px solid transparent;
+  border-radius: 999px;
   font-size: 0.82rem;
   line-height: 1;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
-.reasoning-toggle:hover {
+.mode-option:hover .mode-option-body {
   color: var(--text-soft);
-  border-color: var(--line-strong);
 }
 
-.reasoning-toggle-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--faint);
-  transition: background 0.15s ease, box-shadow 0.15s ease;
-}
-
-.reasoning-toggle.is-on {
+.mode-option input:checked + .mode-option-body {
   color: var(--mint-bright);
-  border-color: var(--line-strong);
   background: var(--mint-tint-strong);
+  border-color: var(--line-strong);
 }
 
-.reasoning-toggle.is-on .reasoning-toggle-dot {
-  background: var(--mint);
-  box-shadow: 0 0 8px var(--mint-glow);
-}
-
-.reasoning-toggle:focus-visible {
+.mode-option input:focus-visible + .mode-option-body {
   outline: 2px solid var(--mint);
   outline-offset: 2px;
 }
 
+@media (forced-colors: active) {
+  .mode-option input:checked + .mode-option-body {
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
+
+/* The streamed reasoning trace. */
 .composer-note {
   color: var(--amber);
 }
@@ -2611,8 +2628,7 @@ h6.md-heading {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .reasoning-toggle,
-  .reasoning-toggle-dot {
+  .mode-option-body {
     transition: none;
   }
 }

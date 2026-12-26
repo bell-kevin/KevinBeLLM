@@ -276,7 +276,9 @@ async def wikipedia(
     if "\u2060" in extract:
         # Word joiners mark where a formula was. Its fractions and powers are gone.
         result["formulas"] = "Formulas lost their layout in this text, so do not copy them."
-    result["sources"] = [{"name": f"Wikipedia: {title}", "url": result["url"]}]
+    # "Mercury (planet)" is only Mercury in an answer about it.
+    name = re.sub(r"\s+\([^()]*\)$", "", title)
+    result["sources"] = [{"name": f"Wikipedia: {title}", "url": result["url"], "about": [name]}]
     return result
 
 

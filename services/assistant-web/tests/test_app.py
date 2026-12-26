@@ -149,6 +149,11 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
         assert "HttpOnly" in login.headers["set-cookie"]
         assert "SameSite=lax" in login.headers["set-cookie"]
         assert "Secure" not in login.headers["set-cookie"]
+        # The browser's cookie and the session it stands for end together.
+        assert "Max-Age=3600" in login.headers["set-cookie"]
+        with sqlite3.connect(tmp_path / "assistant.sqlite3") as database:
+            lasts = database.execute("SELECT expires_at - created_at FROM sessions").fetchall()
+        assert lasts == [(3600,)]
         csrf = login.json()["csrf_token"]
 
         session = client.get("/api/auth/session").json()
@@ -156,7 +161,6 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
         assert session["csrf_token"] == csrf
         models = client.get("/api/models").json()
         assert models["default_model"] == "recommended:latest"
-        assert models["fast_mode_available"] is True
 
         admission = application.state.chat_admission
         application.state.chat_admission = asyncio.Semaphore(0)

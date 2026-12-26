@@ -53,6 +53,11 @@ _DRY_CODES = frozenset({0, 1, 2, 3})
 _FOG_CODES = frozenset({45, 48})
 _SEVERITY_ORDER = {"Extreme": 0, "Severe": 1, "Moderate": 2, "Minor": 3}
 MAX_ALERTS = 6
+# An answer with one of these words used that part of the report, and not only the forecast.
+AIR_QUALITY_WORDS = ["quality", "AQI", "pollution", "smog"]
+ALERT_WORDS = [
+    "alert", "alerts", "warning", "warnings", "watch", "watches", "advisory", "advisories",
+]
 
 
 def _dict(value: Any) -> dict[str, Any]:
@@ -338,6 +343,7 @@ async def report(
             {
                 "name": "Air quality: CAMS through Open-Meteo",
                 "url": "https://open-meteo.com/en/docs/air-quality-api",
+                "about": AIR_QUALITY_WORDS,
             }
         )
     if active_alerts["status"] == "available":
@@ -345,6 +351,7 @@ async def report(
             {
                 "name": "Weather alerts: US National Weather Service",
                 "url": "https://www.weather.gov/",
+                "about": ALERT_WORDS,
             }
         )
     units = _dict(forecast.get("daily_units")) | _dict(forecast.get("current_units"))

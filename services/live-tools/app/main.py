@@ -55,6 +55,8 @@ class ModelSort(str, Enum):
 class Source(BaseModel):
     name: str
     url: str
+    # The words of an answer that used this source. Without them, any answer did.
+    about: list[str] = []
 
 
 class HealthResponse(BaseModel):

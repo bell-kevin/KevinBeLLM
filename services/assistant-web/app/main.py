@@ -364,8 +364,8 @@ class ChatBody(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=32)
     # On by default, and still overridable per request. Thinking measurably raises
     # answer quality but costs hundreds to thousands of extra tokens before any
-    # visible text appears, so the composer exposes it as a toggle and
-    # DEFAULT_REASONING flips the default for every client at once.
+    # visible text appears, so the page always says which one its user chose, and
+    # DEFAULT_REASONING is for a request that does not say.
     reasoning: bool = DEFAULT_REASONING
     # Fast mode asks for lookups in the prompt instead of with a tool schema. Without
     # llama.cpp's tool grammar, sampling stays on the GPUs.
@@ -914,11 +914,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _user: Annotated[User, Depends(require_user)],
     ) -> dict[str, Any]:
         try:
-            catalog = await installed_models(request.app.state.http, configured)
-            return {
-                **catalog,
-                "fast_mode_available": True,
-            }
+            return await installed_models(request.app.state.http, configured)
         except AssistantError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
