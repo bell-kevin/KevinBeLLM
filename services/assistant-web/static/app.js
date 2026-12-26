@@ -62,6 +62,10 @@
     modelSelect: document.getElementById("modelSelect"),
     modelMeta: document.getElementById("modelMeta"),
     recommendedBadge: document.getElementById("recommendedBadge"),
+    modelPicker: document.getElementById("modelPicker"),
+    modelOnly: document.getElementById("modelOnly"),
+    modelOnlyName: document.getElementById("modelOnlyName"),
+    chooseModelHint: document.getElementById("chooseModelHint"),
     modelsRetry: document.getElementById("modelsRetry"),
     chatMain: document.getElementById("chatMain"),
     chatScroll: document.getElementById("chatScroll"),
@@ -324,6 +328,17 @@
     updateSendButton();
   }
 
+  // With exactly one model there is nothing to choose, so its name stands in for
+  // the menu. The menu keeps its value either way: selectedModel() reads it.
+  function updateModelPicker() {
+    const onlyModel = state.models.length === 1 ? state.models[0] : null;
+    elements.appShell.classList.toggle("one-model", Boolean(onlyModel));
+    elements.modelPicker.hidden = Boolean(onlyModel);
+    elements.chooseModelHint.hidden = Boolean(onlyModel);
+    elements.modelOnly.hidden = !onlyModel;
+    elements.modelOnlyName.textContent = onlyModel?.name || "";
+  }
+
   async function loadModels() {
     const priorSelection = elements.modelSelect.value;
     elements.modelsRetry.hidden = true;
@@ -362,6 +377,7 @@
       // Thinking is on by default, so its latency note has to render on load and
       // not only when a toggle is clicked or fast mode happens to be unavailable.
       updateModeHint();
+      updateModelPicker();
       elements.modelSelect.replaceChildren();
 
       if (state.models.length === 0) {
@@ -390,6 +406,7 @@
       updateModelDetails();
     } catch (error) {
       state.models = [];
+      updateModelPicker();
       elements.modelSelect.replaceChildren();
       const option = createElement("option", "", "Models unavailable");
       option.value = "";

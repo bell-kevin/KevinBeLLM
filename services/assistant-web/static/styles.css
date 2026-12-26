@@ -1145,6 +1145,29 @@ ul {
   text-transform: uppercase;
 }
 
+.model-only {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.model-only-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.model-only strong {
+  display: block;
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 680;
+  line-height: 1.3;
+}
+
 .recommended-badge {
   padding: 2px 6px;
   color: var(--mint-bright);
@@ -2257,6 +2280,30 @@ h6.md-heading {
     min-height: 44px;
   }
 
+  /* A single model needs no menu: its name and size sit beside the menu button,
+     and the header is only as tall as that button. */
+  .one-model .workspace-header {
+    align-items: center;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .model-only-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .one-model .model-meta-row {
+    min-height: 0;
+    margin-top: 1px;
+    line-height: 1.3;
+  }
+
   .empty-state {
     padding: 14px 0;
   }
@@ -2297,6 +2344,11 @@ h6.md-heading {
 
   .suggestion-grid button span {
     margin-bottom: 0;
+  }
+
+  /* The starter buttons get the height that the model menu gave up. */
+  .one-model .suggestion-grid button {
+    min-height: clamp(48px, 8.4vh, 68px);
   }
 }
 
