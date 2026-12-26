@@ -5,6 +5,7 @@ import pytest
 
 import asyncio
 import json
+from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import HTTPException
@@ -187,6 +188,18 @@ def test_a_page_without_text_sends_the_model_on(monkeypatch) -> None:
     )
     assert "open another result" in json.loads(result.content)["note"]
     assert result.sources[0]["title"] == "Five bowl games today (MSN)"
+
+
+def test_a_page_gives_the_users_own_time_first(monkeypatch) -> None:
+    rows = b"<tr><td>12 p.m.<td>ABC</tr><tr><td>5:30 p.m.<td>ESPN</tr>"
+    _serve_page(monkeypatch, b"<main><table><tr><th>Time (EST)<th>TV</tr>" + rows + b"</table>")
+    denver = ZoneInfo("America/Denver")
+    result = asyncio.run(_safe_fetch_page("https://news.example/", 65_536, 2_000, denver))
+    assert json.loads(result.content)["content"].splitlines() == [
+        "Time (EST) | TV",
+        "10:00 AM MT (12 p.m. ET) | ABC",
+        "3:30 PM MT (5:30 p.m. ET) | ESPN",
+    ]
 
 
 @pytest.mark.parametrize("status", [401, 403, 404, 429, 500])

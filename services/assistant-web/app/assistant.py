@@ -30,6 +30,7 @@ from .tools import (
     typed_addresses,
 )
 from .used_sources import used_sources
+from .user_times import zone_name
 
 
 MAX_INFERENCE_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -409,9 +410,13 @@ numbers and sums is unreliable, and these tools are not. Use the most specific o
 - wikipedia: people, places, events, history, science, culture, and how or why something happened.
 - define_word: what a word means. find_books: who wrote a book, or what an author wrote.
 - calculate: any sum beyond the simplest. convert: units and currencies.
-- date_time: the time, weekdays, holidays, ages, and days between dates.
+- date_time: the time now, here or in any other place, and what a time in one zone is in another.
+  You have no clock and get such sums wrong, so call it every time. Also weekdays, holidays,
+  ages, and days between dates.
 - get_weather: weather, sunrise and sunset, air quality, UV, and US weather alerts.
 - search_huggingface_models: AI models. The ones you remember are old, so name only what it lists.
+- sports_scores: last night's and today's scores, games being played, and when a team plays next.
+  You know no score and no start time of this season, so call it for each of them.
 - earthquakes, on_this_day, news_search: what their names say.
 - web_search, then fetch_web_page: anything current or local that the others do not cover.
   Open the most promising results before you search again. fetch_web_page opens only addresses
@@ -437,7 +442,13 @@ def _today_line(time_zone: str | None) -> str:
     if zone := known_zone(time_zone):
         return (
             f"Today is {spoken_date(datetime.now(zone).date())} for the user, whose device is set "
-            f"to the {zone.key} time zone. That is a clue to where they live, not a location."
+            f"to the {zone.key} time zone. That is a clue to where they live, not a location. "
+            "What time of day it is does not stand here: only date_time knows.\n"
+            f"Give the times of games, broadcasts, launches and other events in {zone_name(zone)}, "
+            "and name it. Lookups put that time first and the source's own after it in "
+            "parentheses, so give the first one only. When a source gives a time without its "
+            "zone, give it as it stands and say that its zone is not stated. Keep a place's own "
+            "time for its local time, for opening hours there, and when the user asks for it."
         )
     return f"Today in UTC is {spoken_date(datetime.now(UTC).date())}."
 

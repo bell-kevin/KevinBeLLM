@@ -242,6 +242,7 @@ def test_no_result_carries_template_markup(monkeypatch, tmp_path) -> None:
         "get_weather": {"location": "x"},
         "earthquakes": {"place": "x"},
         "find_books": {"title": "x"},
+        "sports_scores": {"league": "nba"},
         "web_search": {"query": "x"},
         "news_search": {"query": "x"},
         "fetch_web_page": {"url": PAGE},

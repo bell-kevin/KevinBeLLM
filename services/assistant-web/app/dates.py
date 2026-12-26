@@ -7,6 +7,7 @@ import re
 from calendar import monthrange
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from functools import partial
 from zoneinfo import ZoneInfo
 
 from .tool_error import ToolError
@@ -14,7 +15,7 @@ from .tool_error import ToolError
 
 MAX_ADDED_DAYS = 366_000
 
-_MONTHS = {
+MONTHS = {
     name: number
     for number, names in enumerate(
         (
@@ -123,10 +124,16 @@ def clock(zone: tzinfo, now: datetime | None = None) -> dict[str, str]:
     }
 
 
-def _in_year(on: Callable[[int], date], year: int | None, today: date) -> date:
+def _in_year(
+    on: Callable[[int], date], year: int | None, today: date, nearest: bool = False
+) -> date:
     """This year's date, or next year's when this year's has gone by."""
     if year is not None:
         return on(year)
+    if nearest:
+        return min(
+            (on(today.year + step) for step in (-1, 0, 1)), key=lambda day: abs(day - today)
+        )
     day = on(today.year)
     return day if day >= today else on(today.year + 1)
 
@@ -138,8 +145,8 @@ def _checked_date(year: int, month: int, day: int, text: str) -> date:
         raise ToolError(f"{text} is not a date that exists") from exc
 
 
-def read_date(text: str, today: date) -> tuple[date, str | None]:
-    """Read a date or a holiday name. Without a year, the next one is meant."""
+def read_date(text: str, today: date, *, nearest: bool = False) -> tuple[date, str | None]:
+    """Read a date or a holiday name. Without a year, the next one is meant, or the nearest."""
     plain = re.sub(r"\s+", " ", text.casefold().replace("’", "").replace("'", "")).strip(" .?")
     if plain in {"today", "now"}:
         return today, None
@@ -156,18 +163,21 @@ def read_date(text: str, today: date) -> tuple[date, str | None]:
         if re.fullmatch(rf"(?:the )?(?:{pattern})", named):
             if year is not None and year < 1583:
                 raise ToolError("Holidays are worked out for the years from 1583 on")
-            return _in_year(on, year, today), name
+            return _in_year(on, year, today, nearest), name
     match = re.fullmatch(r"([a-z]+)\.? (\d{1,2})(?:st|nd|rd|th)?", named)
-    if match and match.group(1) in _MONTHS:
-        month, day = _MONTHS[match.group(1)], int(match.group(2))
+    if match and match.group(1) in MONTHS:
+        month, day = MONTHS[match.group(1)], int(match.group(2))
     else:
         match = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?(?: of)? ([a-z]+)\.?", named)
-        if not match or match.group(2) not in _MONTHS:
+        if not match or match.group(2) not in MONTHS:
             raise ToolError(
                 f"{text.strip()[:40]} is not a date known here. Write it as 2027-07-04, "
                 "or name a US holiday, like Thanksgiving 2027"
             )
-        month, day = _MONTHS[match.group(2)], int(match.group(1))
+        month, day = MONTHS[match.group(2)], int(match.group(1))
+    if nearest and year is None and (month, day) != (2, 29):
+        on = partial(_checked_date, month=month, day=day, text=text)
+        return _in_year(on, None, today, nearest), None
     # February 29 without a year is the next leap day.
     for candidate in [year] if year is not None else range(today.year, today.year + 9):
         try:
