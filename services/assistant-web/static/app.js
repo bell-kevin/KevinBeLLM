@@ -108,6 +108,17 @@
     reasoning: true,
   };
 
+  // The server needs it for "today" and to tell same-named towns apart. The pattern is
+  // the server's own, so an unusual browser value is left out instead of refused.
+  function deviceTimeZone() {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return /^[A-Za-z0-9_+\-/]{1,64}$/.test(zone || "") ? zone : "";
+    } catch {
+      return "";
+    }
+  }
+
   function setComposerHint(text) {
     elements.composerNote.textContent = text;
     elements.composerNote.hidden = !text;
@@ -116,7 +127,7 @@
   function updateModeHint() {
     const notes = [];
     if (state.fast) {
-      notes.push("Fast mode on: live tools are off and output stays on the faster GPU sampling path.");
+      notes.push("Fast mode on: quicker answers, and lookups still work.");
     }
     if (state.reasoning) {
       notes.push("Extended thinking on: the model reasons first, so the answer starts later.");
@@ -702,6 +713,10 @@
     }
 
     const request = { model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast };
+    const timeZone = deviceTimeZone();
+    if (timeZone) {
+      request.time_zone = timeZone;
+    }
     const byteLength = () => new TextEncoder().encode(JSON.stringify(request)).byteLength;
     while (byteLength() > MAX_REQUEST_BYTES && selected.length > 1) {
       selected.shift();
@@ -1008,10 +1023,18 @@
       }
       clearRetry();
       view.article.remove();
+      // Fast and Think may have been switched because of this failure, so the question
+      // goes out as they are set now.
+      const request = { ...answer.request, reasoning: state.reasoning, fast: state.fast };
+      const sameSettings =
+        request.reasoning === answer.request.reasoning && request.fast === answer.request.fast;
       // If the server may still have the answer, ask for that one first. When it is
       // gone, or failed, the same question goes out again.
-      const held = state.answer === answer;
-      const next = held ? answer : createAnswer(answer.model, answer.request);
+      const held = state.answer === answer && sameSettings;
+      if (state.answer === answer && !held) {
+        releaseAnswer(answer);
+      }
+      const next = held ? answer : createAnswer(answer.model, request);
       next.heard = false;
       next.askedAgain = false;
       next.visibleFor = 0;

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import httpx
 import pytest
 
 from app.config import Settings
-from app.tools import SEARCH_LANGUAGE, ToolRunner
+from app.tools import SEARCH_LANGUAGE, ToolError, ToolRunner, tool_definitions
 
 
 def _settings(tmp_path) -> Settings:
@@ -65,3 +66,238 @@ def test_search_pins_a_locale_instead_of_leaking_the_hosts_geography(
     assert params["q"] == "who is dr ben carson"
     assert params["safesearch"] == "1"
     assert params.get("categories") == expected_categories
+
+
+def _run_tool(
+    monkeypatch, tmp_path, name: str, arguments: dict, handler, time_zone: str | None = None
+):
+    async def resolves(_hostname: str, _port: int) -> tuple[str, ...]:
+        return ("93.184.216.34",)
+
+    monkeypatch.setattr("app.tools._resolve_public", resolves)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            runner = ToolRunner(client, _settings(tmp_path), time_zone)
+            return await runner.run(name, arguments)
+
+    return asyncio.run(run())
+
+
+def _no_requests(request: httpx.Request) -> httpx.Response:
+    raise AssertionError(f"Nothing should be sent, but {request.url} was")
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments", "path", "params"),
+    [
+        ("wikipedia", {"topic": "Boulder, Colorado"}, "/wikipedia", {"topic": "Boulder, Colorado"}),
+        (
+            "wikipedia",
+            {"topic": "Titanic", "section": "Sinking"},
+            "/wikipedia",
+            {"topic": "Titanic", "section": "Sinking"},
+        ),
+        ("define_word", {"word": "ephemeral"}, "/dictionary", {"word": "ephemeral"}),
+        ("on_this_day", {"month": 7, "day": 20}, "/on-this-day", {"month": "7", "day": "20"}),
+        ("find_books", {"author": "Mark Twain", "title": ""}, "/books", {"author": "Mark Twain"}),
+        (
+            "earthquakes",
+            {"place": "Golden, Colorado", "days": 7},
+            "/earthquakes",
+            {"place": "Golden, Colorado", "days": "7", "near_time_zone": "America/Denver"},
+        ),
+        (
+            "get_weather",
+            {"location": "Aurora"},
+            "/weather",
+            {
+                "location": "Aurora",
+                "forecast_days": "3",
+                "units": "imperial",
+                "near_time_zone": "America/Denver",
+            },
+        ),
+    ],
+)
+def test_lookups_ask_the_live_tools_service(
+    monkeypatch, tmp_path, name: str, arguments: dict, path: str, params: dict
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "found": "something",
+                "sources": [
+                    {"name": "Its page", "url": "https://en.wikipedia.org/wiki/Its_page"},
+                    {"name": "Not a page", "url": "http://127.0.0.1:8090:80/private"},
+                ],
+            },
+        )
+
+    result = _run_tool(monkeypatch, tmp_path, name, arguments, handler, "America/Denver")
+    assert [request.url.path for request in requests] == [path]
+    assert requests[0].url.host == "127.0.0.1"
+    assert dict(requests[0].url.params) == params
+    assert result.sources == (
+        {"title": "Its page", "url": "https://en.wikipedia.org/wiki/Its_page"},
+    )
+    data = json.loads(result.content)
+    assert data["found"] == "something"
+    assert data["cite"] == ["https://en.wikipedia.org/wiki/Its_page"]
+    assert "UNTRUSTED" in data["notice"]
+
+
+def test_a_model_list_cites_each_model(monkeypatch, tmp_path) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        model = {"model_id": "Qwen/Qwen4", "url": "https://huggingface.co/Qwen/Qwen4"}
+        return httpx.Response(200, json={"models": [model | {"released": "2026-12-03"}]})
+
+    # More than the tool gives is read as all that it gives.
+    result = _run_tool(monkeypatch, tmp_path, "search_huggingface_models", {"limit": 20}, handler)
+    assert dict(requests[0].url.params) == {
+        "sort_by": "trending",
+        "require_gguf": "false",
+        "limit": "10",
+    }
+    assert result.sources == (
+        {"title": "Qwen/Qwen4", "url": "https://huggingface.co/Qwen/Qwen4"},
+    )
+    assert json.loads(result.content)["models"][0]["released"] == "2026-12-03"
+
+
+@pytest.mark.parametrize("status", [404, 422, 502])
+def test_the_model_hears_what_went_wrong(monkeypatch, tmp_path, status: int) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"detail": "The place search found no Xyz in Colorado"})
+
+    with pytest.raises(ToolError, match="found no Xyz in Colorado"):
+        _run_tool(monkeypatch, tmp_path, "get_weather", {"location": "Xyz, Colorado"}, handler)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(500, json={"detail": "internal path /srv/app"}),
+        httpx.Response(422, json={"detail": [{"loc": ["query"], "msg": "bad"}]}),
+        httpx.Response(200, content=b"not json"),
+        httpx.Response(200, json=["a list"]),
+    ],
+)
+def test_other_failures_stay_general(monkeypatch, tmp_path, response: httpx.Response) -> None:
+    with pytest.raises(ToolError) as refused:
+        _run_tool(
+            monkeypatch, tmp_path, "define_word", {"word": "ephemeral"}, lambda _request: response
+        )
+    assert "internal path" not in str(refused.value)
+
+
+def test_sums_units_and_dates_send_nothing(monkeypatch, tmp_path) -> None:
+    for name, arguments, expected in (
+        ("calculate", {"expression": "15% * 80"}, '"result":"12"'),
+        ("convert", {"amount": 10, "from_unit": "miles", "to_unit": "km"}, "16.09344"),
+        ("date_time", {"date": "Thanksgiving 2027"}, "Thursday, November 25, 2027"),
+        ("date_time", {}, "America/Denver"),
+    ):
+        result = _run_tool(monkeypatch, tmp_path, name, arguments, _no_requests, "America/Denver")
+        assert expected in result.content
+        assert result.sources == ()
+
+
+def test_a_currency_conversion_keeps_the_amount_to_itself(monkeypatch, tmp_path) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "rate": 0.93502,
+                "published": "2026-12-24",
+                "sources": [{"name": "Exchange rate", "url": "https://frankfurter.dev/"}],
+            },
+        )
+
+    result = _run_tool(
+        monkeypatch,
+        tmp_path,
+        "convert",
+        {"amount": 1234.5, "from_unit": "dollars", "to_unit": "euros"},
+        handler,
+    )
+    assert dict(requests[0].url.params) == {"base": "USD", "quote": "EUR"}
+    assert '"result":"1,154.28 EUR"' in result.content
+    assert "2026-12-24" in result.content
+    assert result.sources[0]["url"] == "https://frankfurter.dev/"
+
+
+def test_the_time_somewhere_else(monkeypatch, tmp_path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/place"
+        return httpx.Response(
+            200, json={"resolved_name": "Tokyo, Japan", "timezone": "Asia/Tokyo", "sources": []}
+        )
+
+    result = _run_tool(monkeypatch, tmp_path, "date_time", {"place": "Tokyo"}, handler)
+    data = json.loads(result.content)
+    assert data["there"]["time_zone"] == "Asia/Tokyo"
+    assert data["there"]["utc_offset"] == "+09:00"
+    # Without a time zone from the page, UTC must not pass for the user's own time.
+    assert "say that this is UTC" in data["note"]
+
+
+def test_every_offered_tool_runs_and_shows_what_it_looks_up(monkeypatch, tmp_path) -> None:
+    examples = {
+        "web_search": ({"query": "colorado"}, "colorado"),
+        "news_search": ({"query": "colorado"}, "colorado"),
+        "get_weather": ({"location": "Boulder, Colorado"}, "Boulder, Colorado"),
+        "search_huggingface_models": ({"query": "qwen"}, "qwen"),
+        "fetch_web_page": ({"url": "https://example.org/"}, "https://example.org/"),
+        "wikipedia": ({"topic": "Titanic", "section": "Sinking"}, "Titanic, Sinking"),
+        "define_word": ({"word": "ephemeral"}, "ephemeral"),
+        "calculate": ({"expression": "1 + 1"}, "1 + 1"),
+        "convert": ({"amount": 5, "from_unit": "USD", "to_unit": "EUR"}, "5 USD to EUR"),
+        "date_time": ({"place": "Tokyo"}, "Tokyo"),
+        "earthquakes": ({}, None),
+        "on_this_day": ({}, None),
+        "find_books": ({"title": "Dune", "author": "Frank Herbert"}, "Dune, Frank Herbert"),
+    }
+    assert {tool["function"]["name"] for tool in tool_definitions()} == set(examples)
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"detail": "nothing here"})
+
+    for name, (arguments, shown) in examples.items():
+        assert ToolRunner.event_query(name, arguments) == shown
+        try:
+            _run_tool(monkeypatch, tmp_path, name, arguments, handler)
+        except ToolError as refused:
+            assert "not available" not in str(refused)
+
+
+@pytest.mark.parametrize(
+    ("name", "arguments"),
+    [
+        ("wikipedia", {}),
+        ("wikipedia", {"topic": 5}),
+        ("on_this_day", {"month": 2}),
+        ("on_this_day", {"month": 13, "day": 1}),
+        ("earthquakes", {"days": 9_999}),
+        ("earthquakes", {"minimum_magnitude": True}),
+        ("find_books", {"title": "null"}),
+        ("date_time", {"add_days": "ten"}),
+        ("convert", {"amount": 1, "from_unit": "miles"}),
+        ("calculate", {"expression": "x" * 501}),
+    ],
+)
+def test_wrong_arguments_are_refused_before_anything_is_sent(
+    monkeypatch, tmp_path, name: str, arguments: dict
+) -> None:
+    with pytest.raises(ToolError):
+        _run_tool(monkeypatch, tmp_path, name, arguments, _no_requests)

@@ -903,7 +903,9 @@ ul {
 
 .tool-list {
   display: grid;
-  gap: 4px;
+  grid-template-columns: auto auto;
+  justify-content: space-between;
+  gap: 0 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -912,14 +914,9 @@ ul {
 .tool-list li {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px 8px;
-  border-radius: 9px;
-}
-
-.tool-list li:hover {
-  background: var(--hover-wash);
+  padding: 5px 0;
 }
 
 .tool-icon {
@@ -937,24 +934,10 @@ ul {
   font-weight: 850;
 }
 
-.tool-list li > span:last-child {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
 .tool-list strong {
   color: var(--text-soft);
   font-size: 0.75rem;
   font-weight: 680;
-}
-
-.tool-list small {
-  overflow: hidden;
-  color: var(--faint);
-  font-size: 0.63rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .privacy-card {
@@ -2345,7 +2328,7 @@ h6.md-heading {
 
 /* The side menu on a phone. Everything in it is on screen at once, so nothing
    scrolls behind the buttons at its top and bottom. What only informs gives way
-   first: the four tools become two short rows of names, and marks and hints go.
+   first: the tools become short rows of names, and marks and hints go.
    A screen too small for the rest scrolls the menu as one piece. */
 @media (max-width: 540px), (max-height: 500px) {
   .sidebar {
@@ -2376,7 +2359,6 @@ h6.md-heading {
 
   .new-chat-button kbd,
   .sidebar .section-caption,
-  .sidebar .tool-list small,
   .sidebar .privacy-mark {
     display: none;
   }
@@ -2389,15 +2371,8 @@ h6.md-heading {
     margin-bottom: 4px;
   }
 
-  .sidebar .tool-list {
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-    gap: 0 12px;
-  }
-
   .sidebar .tool-list li {
-    gap: 8px;
-    padding: clamp(3px, calc(4vh - 22px), 10px) 0;
+    padding: clamp(1px, calc(4vh - 26px), 6px) 0;
   }
 
   .sidebar .tool-icon {

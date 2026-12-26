@@ -40,6 +40,11 @@ jobs:
         working-directory: services/assistant-web
         run: python -m pytest -q
 
+      # It shares the assistant's pinned FastAPI and HTTPX, so it needs no lock of its own.
+      - name: Run live-tools tests
+        working-directory: services/live-tools
+        run: python -m pytest -q
+
       - name: Check shell syntax
         shell: bash
         run: git ls-files -z '*.sh' | xargs -0 -n1 bash -n

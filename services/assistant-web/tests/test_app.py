@@ -67,7 +67,8 @@ def test_browser_history_accepts_only_bounded_assistant_reasoning() -> None:
 
 
 def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
-    tools_enabled_values: list[bool] = []
+    fast_values: list[bool] = []
+    time_zones: list[str | None] = []
 
     async def fake_models(_client, _settings):
         return {
@@ -85,10 +86,11 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
         }
 
     async def fake_chat(
-        _client, _settings, model, messages, emit, reasoning=False, tools_enabled=True
+        _client, _settings, model, messages, emit, reasoning=False, fast=False, time_zone=None
     ):
         assert messages[-1] == {"role": "user", "content": "hello"}
-        tools_enabled_values.append(tools_enabled)
+        fast_values.append(fast)
+        time_zones.append(time_zone)
         await emit("status", {"message": "Testing"})
         # run_chat now streams visible text as the model produces it; main.py no
         # longer re-chunks a finished answer.
@@ -203,7 +205,7 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
         # "done" carries the authoritative answer so the client can reconcile
         # its live preview against post-processed text.
         assert '"content":"Local answer"' in stream
-        assert tools_enabled_values == [False]
+        assert fast_values == [True]
 
         with client.stream(
             "POST",
@@ -212,11 +214,13 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
             json={
                 "model": "recommended:latest",
                 "messages": [{"role": "user", "content": "hello"}],
+                "time_zone": "America/Denver",
             },
         ) as response:
             "".join(response.iter_text())
         assert response.status_code == 200
-        assert tools_enabled_values == [False, True]
+        assert fast_values == [True, False]
+        assert time_zones == [None, "America/Denver"]
 
         assert client.post("/api/auth/logout").status_code == 403
         assert client.post(

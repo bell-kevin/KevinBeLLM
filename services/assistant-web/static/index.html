@@ -66,23 +66,47 @@
               <h2 id="toolsTitle">Connected tools</h2>
               <span class="availability-dot" title="Available" aria-label="Available"></span>
             </div>
-            <p class="section-caption">Available to the assistant when current information helps.</p>
+            <p class="section-caption">The assistant looks things up with these before it answers.</p>
             <ul class="tool-list">
-              <li>
+              <li title="Current public pages">
                 <span class="tool-icon" aria-hidden="true">W</span>
-                <span><strong>Web search</strong><small>Current public pages</small></span>
+                <strong>Web &amp; news</strong>
               </li>
-              <li>
-                <span class="tool-icon" aria-hidden="true">N</span>
-                <span><strong>News search</strong><small>Recent reporting</small></span>
+              <li title="Word meanings from Wiktionary">
+                <span class="tool-icon" aria-hidden="true">Aa</span>
+                <strong>Dictionary</strong>
               </li>
-              <li>
+              <li title="Articles, and this day in history">
+                <span class="tool-icon" aria-hidden="true">Wi</span>
+                <strong>Wikipedia</strong>
+              </li>
+              <li title="From the US Geological Survey">
+                <span class="tool-icon" aria-hidden="true">EQ</span>
+                <strong>Earthquakes</strong>
+              </li>
+              <li title="Open-Meteo, and US weather alerts">
                 <span class="tool-icon" aria-hidden="true">☂</span>
-                <span><strong>Weather</strong><small>Open-Meteo forecast</small></span>
+                <strong>Weather</strong>
               </li>
-              <li>
-                <span class="tool-icon" aria-hidden="true">HF</span>
-                <span><strong>Hugging Face</strong><small>Model discovery</small></span>
+              <li title="European Central Bank rates">
+                <span class="tool-icon" aria-hidden="true">$</span>
+                <strong>Currency</strong>
+              </li>
+              <li title="Worked out on this server">
+                <span class="tool-icon" aria-hidden="true">÷</span>
+                <strong>Math &amp; units</strong>
+              </li>
+              <li title="Titles and authors from Open Library">
+                <span class="tool-icon" aria-hidden="true">Bk</span>
+                <strong>Books</strong>
+              </li>
+              <li title="Weekdays, holidays, and time anywhere">
+                <span class="tool-icon" aria-hidden="true">31</span>
+                <strong>Dates</strong>
+              </li>
+              <li title="What people use on Hugging Face now">
+                <span class="tool-icon" aria-hidden="true">AI</span>
+                <strong>AI models</strong>
               </li>
             </ul>
           </section>
@@ -104,8 +128,7 @@
             <div>
               <h2 id="privacyTitle">Privacy boundary</h2>
               <p>
-                Chat inference is local. Live tool queries and retrieved pages travel to
-                their named providers.
+                Chat inference is local. Lookups send their words to a provider.
               </p>
             </div>
           </section>
@@ -229,7 +252,7 @@
                     <span>Live news</span>
                     Find what changed today
                   </button>
-                  <button type="button" data-prompt="Find promising open-weight text generation models on Hugging Face.">
+                  <button type="button" data-prompt="Which open AI models are trending on Hugging Face right now? Include their release dates, sizes, and licenses.">
                     <span>Discover</span>
                     Explore open models
                   </button>
@@ -269,7 +292,7 @@
                 role="switch"
                 aria-checked="false"
                 aria-label="Fast local mode"
-                title="Fast local mode: faster llama.cpp GPU sampling without live web, weather, or model tools"
+                title="Fast mode: quicker answers, with every lookup"
                 hidden
               >
                 <span class="reasoning-toggle-dot" aria-hidden="true"></span>

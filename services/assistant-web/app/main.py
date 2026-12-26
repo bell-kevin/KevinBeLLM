@@ -367,12 +367,15 @@ class ChatBody(BaseModel):
     # visible text appears, so the composer exposes it as a toggle and
     # DEFAULT_REASONING flips the default for every client at once.
     reasoning: bool = DEFAULT_REASONING
-    # Fast mode is local-model-only: omitting live tools removes llama.cpp's
-    # tool grammar and lets it keep sampling on the GPUs.
+    # Fast mode asks for lookups in the prompt instead of with a tool schema. Without
+    # llama.cpp's tool grammar, sampling stays on the GPUs.
     fast: bool = False
     # Without an id the answer stops with the connection, as it does for a page that was
     # loaded before ids existed.
     answer_id: str | None = Field(default=None, pattern=ANSWER_ID_PATTERN)
+    # The device's time zone, so "today" is the user's day and "Aurora" the one near
+    # them. It stays on this server. One that the server does not know is ignored.
+    time_zone: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_+\-/]{1,64}$")
 
     @model_validator(mode="after")
     def validate_history(self) -> "ChatBody":
@@ -1031,7 +1034,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             ],
                             emit,
                             body.reasoning,
-                            tools_enabled=not body.fast,
+                            fast=body.fast,
+                            time_zone=body.time_zone,
                         )
                 finally:
                     request.app.state.chat_slots.release()
