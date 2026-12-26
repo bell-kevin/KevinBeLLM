@@ -1840,6 +1840,10 @@ h6.md-heading {
   line-height: 1.45;
 }
 
+.footnote-narrow {
+  display: none;
+}
+
 /* Password dialog */
 
 .password-dialog {
@@ -2113,32 +2117,6 @@ h6.md-heading {
     padding-left: 14px;
   }
 
-  .empty-state {
-    justify-content: flex-start;
-    padding-top: clamp(35px, 7vh, 65px);
-  }
-
-  .empty-mark {
-    margin-bottom: 21px;
-  }
-
-  .empty-state h1 {
-    font-size: clamp(1.9rem, 10vw, 2.7rem);
-  }
-
-  .empty-copy {
-    font-size: 0.82rem;
-  }
-
-  .suggestion-grid {
-    grid-template-columns: 1fr;
-    gap: 7px;
-  }
-
-  .suggestion-grid button {
-    min-height: 60px;
-  }
-
   .messages {
     --avatar-size: 28px;
     --avatar-column: 29px;
@@ -2173,14 +2151,23 @@ h6.md-heading {
     margin-left: auto;
   }
 
+  /* One running line, so the note about Think only wraps when it has to. */
   .composer-footnote {
-    flex-direction: column;
-    gap: 2px;
+    display: block;
+    line-height: 1.35;
     text-align: center;
   }
 
-  .composer-footnote span:first-child {
+  .composer-footnote .footnote-wide {
     display: none;
+  }
+
+  .composer-footnote .footnote-narrow {
+    display: inline;
+  }
+
+  .composer-note::before {
+    content: "· ";
   }
 }
 
@@ -2229,14 +2216,147 @@ h6.md-heading {
     overflow-y: visible;
   }
 
-  .workspace-header {
-    min-height: 0;
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-
   .composer-footnote {
     display: none;
+  }
+}
+
+/* The start page and the header on a phone, upright or sideways. The starter
+   buttons are what the page is for, so they come before the decoration: the
+   mark and the tagline go, and the introduction moves below the buttons. */
+@media (max-width: 540px), (max-height: 500px) {
+  .workspace-header {
+    align-items: start;
+    min-height: 0;
+    padding-top: 8px;
+    padding-bottom: 5px;
+  }
+
+  .menu-button {
+    width: 44px;
+    height: 44px;
+  }
+
+  .header-status {
+    align-self: center;
+  }
+
+  /* The picker's own text already says which model is recommended. The label
+     stays for screen readers. */
+  .model-label-row {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+
+  .model-control select {
+    min-height: 44px;
+  }
+
+  .empty-state {
+    padding: 14px 0;
+  }
+
+  .empty-mark,
+  .empty-state .eyebrow {
+    display: none;
+  }
+
+  .empty-state h1 {
+    margin-bottom: 14px;
+    font-size: clamp(1.4rem, 6.4vw, 1.8rem);
+    text-wrap: balance;
+  }
+
+  .empty-copy {
+    order: 1;
+    margin: 14px 0 0;
+    font-size: 0.82rem;
+    line-height: 1.5;
+  }
+
+  /* The kind of question and the question share a line, in two columns that
+     every button lines up with. */
+  .suggestion-grid {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 7px 12px;
+  }
+
+  .suggestion-grid button {
+    display: grid;
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-height: clamp(48px, 7.4vh, 60px);
+    padding: 8px 14px;
+  }
+
+  .suggestion-grid button span {
+    margin-bottom: 0;
+  }
+}
+
+/* The same phones where the sidebar is a drawer. */
+@media (max-width: 540px), (max-width: 780px) and (max-height: 500px) {
+  .workspace-header {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  /* Only the dot was left of it at these widths, and the dot never changes. */
+  .header-status {
+    display: none;
+  }
+}
+
+@media (max-height: 500px) {
+  .empty-state {
+    padding: 6px 0;
+  }
+
+  .empty-state h1 {
+    margin-bottom: 8px;
+    font-size: 1.3rem;
+  }
+
+  .empty-copy {
+    margin-top: 9px;
+  }
+}
+
+/* Sideways there is room for two starter buttons side by side. Each says what
+   it does without the kind of question in front, which keeps it to one line. */
+@media (min-width: 541px) and (max-height: 500px) {
+  .suggestion-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .suggestion-grid button {
+    display: block;
+    grid-column: auto;
+  }
+
+  .suggestion-grid button span {
+    display: none;
+  }
+}
+
+/* The smallest phones sideways: the heading makes way for the buttons but
+   stays for screen readers. */
+@media (min-width: 541px) and (max-height: 320px) {
+  .empty-state h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
   }
 }
 
