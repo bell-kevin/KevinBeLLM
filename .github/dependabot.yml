@@ -1,0 +1,57 @@
+# How Dependabot suggests updates for this repository. Options:
+# https://docs.github.com/code-security/dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+#
+# Security updates aren't affected by these schedules and groups. They come at
+# once, as their own pull requests.
+version: 2
+updates:
+  # The Python packages of both services: one pull request a week for every minor
+  # and patch update. Major version jumps stay out of the group and come as their
+  # own pull requests, so one that doesn't work yet doesn't hold up the rest.
+  - package-ecosystem: "uv"
+    directories:
+      - "/services/assistant-web"
+      - "/services/live-tools"
+    schedule:
+      interval: "weekly"
+    allow:
+      # Also the packages that other packages bring in.
+      - dependency-type: "all"
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # The Python images: one pull request a month. A move from 3.13 to 3.14 is
+  # done by hand, because the pinned packages are chosen for one Python version.
+  - package-ecosystem: "docker"
+    directories:
+      - "/services/assistant-web"
+      - "/services/live-tools"
+    schedule:
+      interval: "monthly"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+    groups:
+      python-images:
+        patterns:
+          - "*"
+
+  # The actions that the checks in .github/workflows use.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
