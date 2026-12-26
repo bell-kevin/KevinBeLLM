@@ -471,7 +471,7 @@ standard POSIX utilities, PowerShell, Git, and `systemd-analyze`. Install the
 locked Python test dependencies, then run:
 
 ```bash
-python -m pip install --require-hashes -r services/assistant-web/requirements-dev.lock
+python -m pip install --require-hashes -r services/assistant-web/requirements-dev.txt
 (cd services/assistant-web && python -m pytest -q)
 (cd services/live-tools && python -m pytest -q)
 git ls-files -z '*.sh' | xargs -0 -n1 bash -n

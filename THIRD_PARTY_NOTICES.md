@@ -31,9 +31,9 @@ The table inventories this deployment.
 | Schemathesis (development only) | 4.36.5 | MIT | <https://github.com/schemathesis/schemathesis> |
 
 The two Python base images are pinned by digest. Direct and transitive Python
-packages are pinned with distribution hashes in the checked-in lock files; the
-lock files are the authoritative inventory of installed Python package
-versions. Each dependency retains its upstream license.
+packages are pinned with distribution hashes in each service's checked-in
+`requirements.txt`; those files are the authoritative inventory of installed
+Python package versions. Each dependency retains its upstream license.
 
 The everyday GGUF is `Qwen3.8-27B-UD-Q5_K_S.gguf`, exactly 18,665,753,504
 bytes with SHA-256

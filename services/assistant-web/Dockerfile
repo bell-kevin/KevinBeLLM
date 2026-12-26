@@ -10,8 +10,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements.lock ./requirements.lock
-RUN pip install --no-cache-dir --require-hashes --requirement requirements.lock \
+COPY requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir --require-hashes --requirement requirements.txt \
     && addgroup --system --gid 10001 assistant \
     && adduser --system --uid 10001 --ingroup assistant --home /nonexistent assistant \
     && install -d -o assistant -g assistant -m 0700 /data

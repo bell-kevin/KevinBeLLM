@@ -8,9 +8,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY requirements-bootstrap.lock requirements.lock ./
-RUN python -m pip install --no-cache-dir --require-hashes --requirement requirements-bootstrap.lock \
-    && python -m pip install --no-cache-dir --require-hashes --requirement requirements.lock \
+COPY requirements-bootstrap.txt requirements.txt ./
+RUN python -m pip install --no-cache-dir --require-hashes --requirement requirements-bootstrap.txt \
+    && python -m pip install --no-cache-dir --require-hashes --requirement requirements.txt \
     && addgroup --system --gid 10001 toolserver \
     && adduser --system --uid 10001 --ingroup toolserver --no-create-home toolserver
 
