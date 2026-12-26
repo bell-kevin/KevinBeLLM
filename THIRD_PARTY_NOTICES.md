@@ -19,21 +19,21 @@ The table inventories this deployment.
 | cloudflared client | 2026.10.6 | Apache-2.0 | <https://github.com/cloudflare/cloudflared/tree/2026.10.6> |
 | Podman | Ubuntu 26.04 package 5.7.0 | Apache-2.0 | <https://github.com/containers/podman> |
 | podman-compose | 1.6.0 (1.4.1 minimum) | GPL-2.0-only | <https://github.com/containers/podman-compose> |
-| Python | 3.13.15 (assistant), 3.12.13 (tools) | PSF-2.0 | <https://www.python.org/> |
-| pip | 26.2.1 (live-tools build bootstrap) | MIT | <https://github.com/pypa/pip/tree/26.2.1> |
-| FastAPI | 0.141.1 | MIT | <https://github.com/fastapi/fastapi> |
-| Starlette | 1.6.0 | BSD-3-Clause | <https://github.com/encode/starlette> |
-| Uvicorn | 0.52.1 | BSD-3-Clause | <https://github.com/encode/uvicorn> |
-| HTTPX | 0.28.1 | BSD-3-Clause | <https://github.com/encode/httpx> |
+| Python | 3.13.18 (assistant), 3.12.16 (tools) | PSF-2.0 | <https://www.python.org/> |
+| pip | 26.3.1 (live-tools build bootstrap) | MIT | <https://github.com/pypa/pip/tree/26.3.1> |
+| FastAPI | 0.168.4 | MIT | <https://github.com/fastapi/fastapi> |
+| Starlette | 1.11.2 | BSD-3-Clause | <https://github.com/encode/starlette> |
+| Uvicorn | 0.58.0 | BSD-3-Clause | <https://github.com/encode/uvicorn> |
+| HTTPX | 0.29.0 | BSD-3-Clause | <https://github.com/encode/httpx> |
 | aiosqlite | 0.22.1 | MIT | <https://github.com/omnilib/aiosqlite> |
 | argon2-cffi | 25.1.0 | MIT | <https://github.com/hynek/argon2-cffi> |
-| pytest (development only) | 9.0.3 | MIT | <https://github.com/pytest-dev/pytest> |
+| pytest (development only) | 9.2.0 | MIT | <https://github.com/pytest-dev/pytest> |
 | Schemathesis (development only) | 4.36.5 | MIT | <https://github.com/schemathesis/schemathesis> |
 
 The two Python base images are pinned by digest. Direct and transitive Python
-packages are pinned with distribution hashes in the checked-in lock files; the
-lock files are the authoritative inventory of installed Python package
-versions. Each dependency retains its upstream license.
+packages are pinned with distribution hashes in each service's checked-in
+`requirements.txt`; those files are the authoritative inventory of installed
+Python package versions. Each dependency retains its upstream license.
 
 The everyday GGUF is `Qwen3.8-27B-UD-Q5_K_S.gguf`, exactly 18,665,753,504
 bytes with SHA-256

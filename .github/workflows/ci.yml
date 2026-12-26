@@ -30,11 +30,11 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: services/assistant-web/requirements-dev.lock
+          cache-dependency-path: services/assistant-web/requirements-dev.txt
 
       - name: Install locked test dependencies
         working-directory: services/assistant-web
-        run: python -m pip install --require-hashes -r requirements-dev.lock
+        run: python -m pip install --require-hashes -r requirements-dev.txt
 
       - name: Run Python tests
         working-directory: services/assistant-web
