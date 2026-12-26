@@ -287,14 +287,19 @@ at the model's time to first token instead of after the whole generation. The
 terminating message carries the authoritative answer, so the live preview can
 never diverge from the stored reply.
 
-The opt-in `Fast` toggle keeps sampling on the GPUs, and every lookup still works.
-Tool schemas require a grammar, which llama.cpp currently samples on the CPU, so a
-Fast request carries none. The app describes the tools in the prompt instead, in the
-wording of the model's own chat template, and reads the calls from the model's text
-(`services/assistant-web/app/tool_text.py`). On the former IQ4_XS configuration, a
-fixed-seed 256-token probe without a schema improved from 23.13 to 34.24 tokens/s
-(48%) with identical output. With Fast off, llama.cpp's grammar guarantees that a call
-is well formed. In both modes tool markup is kept out of the streamed answer.
+Under the message box is one choice: `Think` reasons first, and `Fast` answers right
+away. Every lookup works in both. The page starts with `Think`, and remembers the last
+choice in that browser.
+
+`Fast` keeps sampling on the GPUs. Tool schemas require a grammar, which llama.cpp
+currently samples on the CPU, so a Fast request carries none. The app describes the tools
+in the prompt instead, in the wording of the model's own chat template, and reads the
+calls from the model's text (`services/assistant-web/app/tool_text.py`). On the former
+IQ4_XS configuration, a fixed-seed 256-token probe without a schema improved from 23.13
+to 34.24 tokens/s (48%) with identical output. On the current Q5_K_S configuration the two
+paths are close, at 21.9 and 21.4 tokens/s, so what makes `Fast` quicker there is that it
+does not think first. `Think` sends the schema, and llama.cpp's grammar guarantees that a
+call is well formed. In both, tool markup is kept out of the streamed answer.
 
 The Zoo Code gateway defaults omitted reasoning effort to Qwen's deepest
 official `xhigh` tier, preserves assistant reasoning across agent turns, and
@@ -347,17 +352,19 @@ finished answer, also after a reload. For that the server holds the last questio
 and its answer in memory, never on disk, and only for the session that asked. The
 page has the server drop it once it has the whole answer. Otherwise a running
 answer that no page reads stops after 10 minutes, or after 2 if another chat needs
-the model, and a finished one is dropped after 30 minutes. Stop, New conversation,
-signing out, and changing the password end it at once. The browser stores only the
-answer's random id.
+the model, and a finished one is dropped after 30 minutes. Stop, signing out, and
+changing the password end it at once. New conversation leaves it for `Undo` until the
+next question goes out. Of an answer, the browser stores only its random id.
 
 While the model looks something up, the page says "Looking it up…" and nothing about the
 tools. Finished answers render as Markdown in the browser. The model may cite a tool's
 public URL inline when it relies on that source; the app does not mechanically
-append a `Sources` list to the answer. Retrieved links also appear in a separate
-citation card. The renderer is a deferred script that degrades safely: if it
-fails to load, answers remain readable as the plain streamed text and the
-citation card is dropped rather than rendered through an unvetted URL check.
+append a `Sources` list to the answer. A separate citation card lists only the pages
+that the answer used: the ones it links, and what the model looked up by name, such as
+a Wikipedia article or a forecast. Search results that the answer left out are not
+listed. The renderer is a deferred script that degrades safely: if it fails to load,
+answers remain readable as the plain streamed text and the citation card is dropped
+rather than rendered through an unvetted URL check.
 
 Qwen3.8's extended thinking is **on** by default and uses its deepest official
 `xhigh` effort. Artificial Analysis reports an Intelligence Index of
@@ -369,10 +376,10 @@ quality harness can compare these deployment configurations.
 
 The browser sends Qwen's official thinking sampler (`temperature=1`,
 `top_p=0.95`, `top_k=20`, `min_p=0`, `presence_penalty=0`, and
-`repeat_penalty=1`) with explicit `xhigh` effort and preserved thinking. The
-`Think` toggle selects the separate official non-thinking sampler documented
-above for answer-first latency, and `DEFAULT_REASONING=false` restores opt-in
-thinking for every browser client at once. The standalone server itself starts
+`repeat_penalty=1`) with explicit `xhigh` effort and preserved thinking. `Fast`
+selects the separate official non-thinking sampler documented above for answer-first
+latency. The page says which of the two it wants with every question, so
+`DEFAULT_REASONING` only applies to a request that does not. The standalone server starts
 with `--reasoning-effort xhigh --reasoning-preserve` so the default is explicit.
 
 When thinking is on, its text streams into a collapsible block above the answer.
@@ -382,7 +389,7 @@ in-memory conversation and may be sent with a later turn. It is never written
 to the account database, but preserved reasoning does share the model's context
 budget.
 
-Each non-Think llama.cpp completion is capped at 4,096 output tokens and each
+Each Fast llama.cpp completion is capped at 4,096 output tokens and each
 Think completion at 24,576 (`ANSWER_MAX_TOKENS` and `REASONING_MAX_TOKENS`).
 These are ceilings, not targets: the model stops at its own stop token, so a
 larger budget costs nothing on answers that never reach it and only removes
@@ -437,7 +444,9 @@ per-request fields.
 KevinBeLLM retains Argon2 password hashing, hashed sessions, CSRF and origin
 checks, a bounded tool loop, SearXNG integration, live-data tools, and a
 rootless-container layout. Cloudflare Access supplements this application
-login; it does not replace it.
+login; it does not replace it. A browser stays signed in for 30 days
+(`SESSION_TTL_HOURS`). `Sign out` ends that sooner, and changing the password ends it in
+every browser. Cloudflare Access has its own session duration.
 
 ## Tests and checks
 

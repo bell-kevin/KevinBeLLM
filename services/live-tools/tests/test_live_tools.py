@@ -16,8 +16,8 @@ import httpx
 import pytest
 
 from app import main, upstream
-from app.lookups import split_article, tidy_extract
-from app.places import split_place
+from app.lookups import away_from, split_article, tidy_extract
+from app.places import Place, split_place
 from app.weather import aqi_band, day_condition
 
 
@@ -169,7 +169,8 @@ FORECAST = {
     "current_units": {"time": "iso8601", "interval": "seconds", "temperature_2m": "°F",
                       "wind_speed_10m": "mp/h", "is_day": "", "weather_code": "wmo code"},
     "current": {"time": "2026-12-26T08:30", "interval": 900, "temperature_2m": 20.7,
-                "wind_speed_10m": 7.2, "is_day": 1, "weather_code": 0},
+                "wind_speed_10m": 7.2, "wind_direction_10m": 319, "is_day": 1,
+                "weather_code": 0},
     "daily_units": {"time": "iso8601", "sunrise": "iso8601", "temperature_2m_max": "°F"},
     "daily": {
         "time": ["2026-12-26", "2026-12-27"],
@@ -179,6 +180,7 @@ FORECAST = {
         "precipitation_probability_max": [8, 51],
         "cloud_cover_mean": [73, 90],
         "uv_index_max": [2.75, 1.4],
+        "wind_direction_10m_dominant": [350, 182],
     },
 }  # fmt: skip
 AIR = {
@@ -186,6 +188,8 @@ AIR = {
     "hourly": {
         "time": ["2026-12-26T03:00", "2026-12-26T14:00", "2026-12-27T14:00"],
         "us_aqi": [180, 72, 104],
+        "pm2_5": [91.0, 12.5, 31.0],
+        "ozone": [10.0, 40.0, None],
     },
 }
 
@@ -223,7 +227,7 @@ def test_weather_has_the_forecast_air_and_alerts(monkeypatch) -> None:
     alerts = {
         "features": [
             _alert("Special Weather Statement", "Moderate", ends=None, expires="2026-12-27"),
-            _alert("Flood Warning", "Severe"),
+            _alert("Flood Warning", "Severe", onset="2026-12-26T09:00:00-08:00"),
             _alert("Flood Warning", "Severe"),
             _alert("Test Message", "Unknown", status="Test"),
             _alert("Flood Watch", "Moderate", messageType="Cancel"),
@@ -248,9 +252,32 @@ def test_weather_has_the_forecast_air_and_alerts(monkeypatch) -> None:
         "temperature_2m_max": "°F",
         "wind_speed_10m": "mph",
     }
-    assert report["air_quality"]["now"]["meaning"] == "moderate"
-    # The small hours are over, so their smog is not what today still has in store.
-    assert [day["us_aqi"] for day in report["air_quality"]["worst_by_day"]] == [72, 104]
+    assert report["air_quality"]["now"]["pm2_5_micrograms_per_m3"] == 5.5
+    # The small hours are over, so their smog is not what today still has in store. And
+    # tomorrow has its own dust, so that nobody takes it from now.
+    assert report["air_quality"]["by_day"] == [
+        {
+            "date": "2026-12-26",
+            "weekday": "Saturday",
+            "day": "today",
+            "us_aqi": 72,
+            "meaning": "moderate",
+            "pm2_5_micrograms_per_m3": 12.5,
+            "ozone_micrograms_per_m3": 40.0,
+        },
+        {
+            "date": "2026-12-27",
+            "weekday": "Sunday",
+            "day": "tomorrow",
+            "us_aqi": 104,
+            "meaning": "unhealthy for sensitive groups",
+            "pm2_5_micrograms_per_m3": 31.0,
+            "ozone_micrograms_per_m3": None,
+        },
+    ]
+    winds = [report["current"], today, tomorrow]
+    assert [row["wind_from"] for row in winds] == ["northwest", "north", "south"]
+    assert not any(key.startswith("wind_direction") for row in winds for key in row)
     assert [alert["event"] for alert in report["alerts"]["active"]] == [
         "Flood Warning",
         "Special Weather Statement",
@@ -258,8 +285,13 @@ def test_weather_has_the_forecast_air_and_alerts(monkeypatch) -> None:
     assert report["alerts"]["active"][0]["what"] == (
         "Flooding caused by excessive rainfall is expected."
     )
+    assert report["alerts"]["active"][0]["from"] == "2026-12-26T09:00:00-08:00"
     assert report["alerts"]["active"][1]["until"] == "2026-12-27"
-    assert len(report["sources"]) == 3
+    forecast, air, alerts = report["sources"]
+    # Any answer about the weather uses the forecast, and only some use the other two.
+    assert forecast["about"] == []
+    assert "AQI" in air["about"]
+    assert "warning" in alerts["about"]
 
 
 def test_weather_says_which_part_is_missing(monkeypatch) -> None:
@@ -348,7 +380,11 @@ def test_an_article_by_its_name(monkeypatch) -> None:
         "Sinking of the Titanic",
     ]
     assert article["sources"] == [
-        {"name": "Wikipedia: Titanic", "url": "https://en.wikipedia.org/wiki/Titanic"}
+        {
+            "name": "Wikipedia: Titanic",
+            "url": "https://en.wikipedia.org/wiki/Titanic",
+            "about": ["Titanic"],
+        }
     ]
 
 
@@ -532,13 +568,52 @@ def test_earthquakes_near_a_town(monkeypatch) -> None:
             "magnitude": 2.8,
             "where": "5 km NE of Derby, Colorado",
             "time": "Fri Dec 11, 2026, 09:21 AM MST",
-            "miles_away": 10,
-            "km_away": 16,
+            "from_the_place_asked_about": "10 miles (16 km) north of Aurora, Colorado",
         }
     ]
+    assert result["covers"].startswith(
+        "earthquakes of magnitude 1 and up, within 155 miles (250 km) of Aurora, Colorado, "
+        "in the last 2 days (since "
+    )
+    assert "magnitude 1 and up" in result["note"]
     assert (asked["minmagnitude"], asked["orderby"], asked["maxradiuskm"]) == ("1.0", "time", "250")
     started = datetime.fromisoformat(asked["starttime"]).replace(tzinfo=UTC)
     assert abs(datetime.now(UTC) - timedelta(days=2) - started) < timedelta(minutes=5)
+
+
+@pytest.mark.parametrize(
+    ("latitude", "longitude", "words"),
+    [
+        (41.1, -104.8, "north"),
+        (40.4, -103.9, "northeast"),
+        (39.7, -103.5, "east"),
+        (39.0, -104.0, "southeast"),
+        (38.5, -104.8, "south"),
+        (39.0, -105.6, "southwest"),
+        (39.7, -106.1, "west"),
+        (40.4, -105.7, "northwest"),
+    ],
+)
+def test_which_way_a_quake_was(latitude: float, longitude: float, words: str) -> None:
+    town = Place("Aurora, Colorado", 39.73, -104.83, "America/Denver", "us")
+    assert f" km) {words} of Aurora, Colorado" in away_from(town, latitude, longitude)
+
+
+def test_a_quake_next_door() -> None:
+    town = Place("Aurora, Colorado", 39.73, -104.83, "America/Denver", "us")
+    assert away_from(town, 39.731, -104.831) == "less than a mile from Aurora, Colorado"
+    assert away_from(town, 39.743, -104.83) == "1 mile (1 km) north of Aurora, Colorado"
+
+
+def test_no_earthquakes_is_not_none_at_all(monkeypatch) -> None:
+    def provider(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"features": []})
+
+    result = _get(monkeypatch, "/earthquakes", provider, minimum_magnitude=6.5, days=1).json()
+    assert result["covers"].startswith(
+        "earthquakes of magnitude 6.5 and up, worldwide, in the last 24 hours (since "
+    )
+    assert "lists none" in result["note"] and "Smaller ones are not listed" in result["note"]
 
 
 def test_earthquakes_worldwide(monkeypatch) -> None:
@@ -548,7 +623,7 @@ def test_earthquakes_worldwide(monkeypatch) -> None:
         return httpx.Response(200, json={"features": [_quake(5.8)] * 20})
 
     result = _get(monkeypatch, "/earthquakes", provider, near_time_zone="America/Denver").json()
-    assert result["area"] == "worldwide"
+    assert "worldwide, in the last 7 days" in result["covers"]
     assert result["earthquakes"][0]["time"].endswith("MST")
     assert "not a full count" in result["note"]
 
