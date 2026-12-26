@@ -392,9 +392,10 @@ ul {
 
 .login-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
 }
 
 .brand-large {
@@ -416,6 +417,7 @@ ul {
   font-weight: 680;
   letter-spacing: -0.073em;
   line-height: 0.92;
+  overflow-wrap: break-word;
 }
 
 .login-copy h1 em {
@@ -806,6 +808,7 @@ ul {
 
 .new-chat-button {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   width: calc(100% - 32px);
   min-height: 45px;
@@ -848,6 +851,7 @@ ul {
   font-family: inherit;
   font-size: 0.63rem;
   font-weight: 650;
+  white-space: nowrap;
 }
 
 .sidebar-scroll {
@@ -1073,6 +1077,10 @@ ul {
 
 .workspace {
   display: grid;
+  /* minmax(0, 1fr) keeps the column at the screen's width. An implicit auto
+     column grows to its widest child instead, which pushed the whole
+     conversation off the right side of phones with larger text. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -1123,8 +1131,9 @@ ul {
 
 .model-label-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px 8px;
   margin-bottom: 5px;
 }
 
@@ -1240,6 +1249,7 @@ ul {
 
 .chat-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
@@ -1344,13 +1354,22 @@ ul {
 }
 
 .messages {
+  --avatar-size: 31px;
+  --avatar-column: 33px;
+  display: grid;
+  /* One avatar column for the whole conversation, wide enough for the "You"
+     tile at any text size, so every message still starts at the same edge. */
+  grid-template-columns: minmax(var(--avatar-column), max-content) minmax(0, 1fr);
+  column-gap: 14px;
   padding: 36px 0 80px;
 }
 
 .message {
   display: grid;
-  grid-template-columns: 33px minmax(0, 1fr);
-  gap: 14px;
+  grid-column: 1 / -1;
+  grid-template-columns: var(--avatar-column) minmax(0, 1fr);
+  grid-template-columns: subgrid;
+  column-gap: inherit;
   padding: 22px 0;
   border-bottom: 1px solid var(--line-soft);
 }
@@ -1363,14 +1382,18 @@ ul {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 31px;
-  height: 31px;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
   border-radius: 9px;
   font-size: 0.68rem;
   font-weight: 850;
 }
 
 .message-user .message-avatar {
+  width: auto;
+  min-width: var(--avatar-size);
+  padding: 0 3px;
+  justify-self: start;
   color: var(--user-avatar-ink);
   background: var(--user-avatar-bg);
 }
@@ -1655,6 +1678,11 @@ h6.md-heading {
   list-style: none;
 }
 
+.sources-list li {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .source-link {
   display: inline-flex;
   align-items: center;
@@ -1718,6 +1746,7 @@ h6.md-heading {
   flex: 1 1 auto;
   min-width: 0;
   max-height: 190px;
+  max-height: min(190px, 25dvh);
   min-height: 39px;
   padding: 9px 8px 7px 0;
   overflow-y: auto;
@@ -1883,6 +1912,7 @@ h6.md-heading {
 
 .dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 9px;
@@ -2056,7 +2086,7 @@ h6.md-heading {
 
   .login-copy h1 {
     margin-bottom: 22px;
-    font-size: clamp(2.8rem, 15vw, 4rem);
+    font-size: clamp(2.2rem, 11vw, 4rem);
   }
 
   .login-copy > p:last-child {
@@ -2104,15 +2134,14 @@ h6.md-heading {
     min-height: 60px;
   }
 
-  .message {
-    grid-template-columns: 29px minmax(0, 1fr);
-    gap: 11px;
-    padding: 18px 0;
+  .messages {
+    --avatar-size: 28px;
+    --avatar-column: 29px;
+    column-gap: 11px;
   }
 
-  .message-avatar {
-    width: 28px;
-    height: 28px;
+  .message {
+    padding: 18px 0;
   }
 
   .message-text {
@@ -2123,12 +2152,38 @@ h6.md-heading {
     padding-bottom: max(11px, env(safe-area-inset-bottom));
   }
 
+  /* The message gets the full width of the box, with the switches and the send
+     button on a row of their own underneath. */
+  .composer {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  .composer textarea {
+    flex: 1 0 100%;
+  }
+
+  .send-button,
+  .stop-button {
+    margin-left: auto;
+  }
+
   .composer-footnote {
-    justify-content: center;
+    flex-direction: column;
+    gap: 2px;
+    text-align: center;
   }
 
   .composer-footnote span:first-child {
     display: none;
+  }
+}
+
+/* The menu button is hidden at these widths, so the model picker lands in the
+   header's first column, which shrinks to nothing on a phone held sideways. */
+@media (min-width: 781px) and (max-width: 1100px) {
+  .workspace-header {
+    grid-template-columns: minmax(0, 470px) 1fr;
   }
 }
 
@@ -2149,6 +2204,33 @@ h6.md-heading {
   }
 
   .empty-mark {
+    display: none;
+  }
+}
+
+/* A phone held sideways, or upright with its keyboard open: the conversation
+   and the controls get the height, and the sidebar scrolls as one piece. */
+@media (max-height: 500px) {
+  .login-copy h1 {
+    font-size: 2.6rem;
+  }
+
+  .sidebar {
+    overflow: hidden auto;
+  }
+
+  .sidebar-scroll {
+    flex: 0 0 auto;
+    overflow-y: visible;
+  }
+
+  .workspace-header {
+    min-height: 0;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .composer-footnote {
     display: none;
   }
 }
@@ -2412,6 +2494,7 @@ h6.md-heading {
   font-weight: 670;
   letter-spacing: -0.067em;
   line-height: 0.95;
+  overflow-wrap: break-word;
 }
 
 .zoo-hero h1 em {
@@ -2926,6 +3009,12 @@ h6.md-heading {
     padding-left: 16px;
   }
 
+  .zoo-header-nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 12px;
+  }
+
   .zoo-signed-in {
     display: none;
   }
@@ -2940,7 +3029,7 @@ h6.md-heading {
   }
 
   .zoo-hero h1 {
-    font-size: clamp(2.65rem, 14vw, 4.2rem);
+    font-size: clamp(2.2rem, 11vw, 4.2rem);
   }
 
   .zoo-marketplace-button {
@@ -3027,6 +3116,27 @@ h6.md-heading {
 
   .zoo-dismiss-button {
     margin-top: 11px;
+  }
+}
+
+@media (max-height: 500px) {
+  .zoo-header-nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 12px;
+  }
+
+  .zoo-hero {
+    display: block;
+  }
+
+  .zoo-hero h1 {
+    font-size: 2.6rem;
+  }
+
+  .zoo-marketplace-button {
+    margin-top: 27px;
+    white-space: normal;
   }
 }
 
