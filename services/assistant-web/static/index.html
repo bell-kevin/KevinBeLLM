@@ -174,15 +174,21 @@
           </button>
 
           <div class="model-control">
-            <div class="model-label-row">
-              <label for="modelSelect">Active model</label>
-              <span class="recommended-badge" id="recommendedBadge" hidden>Recommended</span>
-            </div>
-            <div class="select-wrap">
-              <select id="modelSelect" aria-describedby="modelMeta" disabled>
-                <option>Loading installed models…</option>
-              </select>
-              <span class="select-chevron" aria-hidden="true"></span>
+            <p class="model-only" id="modelOnly" aria-live="polite" hidden>
+              <span class="model-only-label">Active model<span class="visually-hidden">:</span></span>
+              <strong id="modelOnlyName"></strong>
+            </p>
+            <div id="modelPicker">
+              <div class="model-label-row">
+                <label for="modelSelect">Active model</label>
+                <span class="recommended-badge" id="recommendedBadge" hidden>Recommended</span>
+              </div>
+              <div class="select-wrap">
+                <select id="modelSelect" aria-describedby="modelMeta" disabled>
+                  <option>Loading installed models…</option>
+                </select>
+                <span class="select-chevron" aria-hidden="true"></span>
+              </div>
             </div>
             <div class="model-meta-row">
               <small id="modelMeta" aria-live="polite">Checking the local model service…</small>
@@ -206,8 +212,9 @@
                 <p class="eyebrow"><span aria-hidden="true"></span> Ready on your hardware</p>
                 <h1 id="emptyTitle">What can I help you explore?</h1>
                 <p class="empty-copy">
-                  Choose an installed model above. I can answer locally or use a visible live
-                  tool when your question needs current context.
+                  <span id="chooseModelHint">Choose an installed model above.</span>
+                  I can answer locally or use a visible live tool when your question needs
+                  current context.
                 </p>
                 <div class="suggestion-grid" aria-label="Example prompts">
                   <button type="button" data-prompt="Explain a difficult idea with a concrete example.">
