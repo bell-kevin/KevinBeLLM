@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import re
 import sqlite3
 
 import pytest
@@ -9,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.main import ChatBody, _close_event_queue, create_app
+from app.main import ChatBody, _close_event_queue, _versioned_pages, create_app
 
 
 def _settings(tmp_path) -> Settings:
@@ -381,7 +383,7 @@ def test_theme_script_and_switch_are_available_before_sign_in(tmp_path) -> None:
     application = create_app(_settings(tmp_path))
 
     with TestClient(application) as client:
-        script = client.get("/theme.js?v=20260903")
+        script = client.get("/theme.js")
         assert script.status_code == 200
         assert "javascript" in script.headers["content-type"]
         assert "kevinbellm-theme" in script.text
@@ -395,7 +397,7 @@ def test_theme_script_and_switch_are_available_before_sign_in(tmp_path) -> None:
         assert login.headers["cache-control"] == "no-cache"
         head, _body = login.text.split("<body", 1)
         # The theme script must run before first paint, so it is not deferred.
-        assert '<script src="theme.js?v=20260903"></script>' in head
+        assert re.search(r'<script src="theme\.js\?v=[0-9a-f]{16}"></script>', head)
         assert '<meta name="color-scheme" content="light dark">' in head
         for value in ("auto", "light", "dark"):
             assert f'<input type="radio" name="theme" value="{value}"' in login.text
@@ -403,3 +405,67 @@ def test_theme_script_and_switch_are_available_before_sign_in(tmp_path) -> None:
         # Signed-in pages stay behind the login even though the script is public.
         assert client.get("/index.html", follow_redirects=False).status_code == 302
         assert client.get("/zoo-code.html", follow_redirects=False).status_code == 302
+
+
+def test_every_page_links_its_scripts_and_styles_by_their_contents(tmp_path) -> None:
+    """Fails if a file can change without its link changing, which leaves old copies in use."""
+    from app.config import STATIC_DIR
+    from app.database import Database
+    from app.security import hash_password
+
+    async def seed() -> None:
+        database = Database(tmp_path, 3600, 2)
+        await database.initialize()
+        await database.bootstrap_user(
+            "owner@example.test", "Owner", await hash_password("secure-test-password")
+        )
+
+    asyncio.run(seed())
+    with TestClient(create_app(_settings(tmp_path))) as client:
+        pages = {"/login": client.get("/login")}
+        assert client.post(
+            "/api/auth/login",
+            json={"email": "owner@example.test", "password": "secure-test-password"},
+        ).status_code == 200
+        pages["/"] = client.get("/")
+        # Pages added later are covered too.
+        pages |= {f"/{page.name}": client.get(f"/{page.name}") for page in STATIC_DIR.glob("*.html")}
+        assert {"/index.html", "/login.html", "/zoo-code.html"} <= pages.keys()
+
+        for name, page in pages.items():
+            assert page.status_code == 200
+            assert page.headers["content-type"] == "text/html; charset=utf-8"
+            assert page.headers["cache-control"] == "no-cache"
+            assert "script-src 'self'" in page.headers["content-security-policy"]
+            links = re.findall(r'(?:href|src)="([^"]+\.(?:css|js)\b[^"]*)"', page.text)
+            assert len(links) == page.text.count("<script") + page.text.count('rel="stylesheet"')
+            assert len(links) >= 3
+            for link in links:
+                asset, _, version = link.partition("?v=")
+                served = client.get(f"/{link}")
+                assert served.status_code == 200
+                assert version == hashlib.sha256(served.content).hexdigest()[:16], (
+                    f"{name} links {asset} by something else than its contents"
+                )
+
+
+def test_only_a_changed_file_gets_a_new_link(tmp_path) -> None:
+    (tmp_path / "one.css").write_text("a { color: red }")
+    (tmp_path / "two.js").write_text("one()")
+    page = tmp_path / "page.html"
+    page.write_text(
+        '<link rel="stylesheet" href="one.css"><script src="two.js?v=old" defer></script>'
+        '<script src="missing.js"></script><a href="https://example.org/two.js">two.js</a>'
+    )
+    before = _versioned_pages(tmp_path)[page.resolve()]
+    (tmp_path / "one.css").write_text("a { color: blue }")
+    after = _versioned_pages(tmp_path)[page.resolve()]
+
+    assert re.fullmatch(
+        r'<link rel="stylesheet" href="one\.css\?v=[0-9a-f]{16}">'
+        r'<script src="two\.js\?v=[0-9a-f]{16}" defer></script>'
+        r'<script src="missing\.js"></script><a href="https://example\.org/two\.js">two\.js</a>',
+        after,
+    )
+    changed = [old != new for old, new in zip(before.split(">"), after.split(">"), strict=True)]
+    assert changed == [True] + [False] * 7
