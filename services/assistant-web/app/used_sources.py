@@ -16,6 +16,7 @@ Source = Mapping[str, Any]
 MAX_SOURCES = 20
 MAX_CLOSEST = 3
 MIN_SHARED_WORDS = 3
+MIN_SHARED_WITH_ARTICLE = 2
 _SMALL_WORDS = frozenset({"a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to"})
 
 
@@ -39,8 +40,16 @@ def used_sources(
     # An answer often uses a lookup without a link to it, so a lookup is left out only
     # when the answer is about something else.
     words = _words(answer)
-    for key, source in lookups.items():
-        if _is_mentioned(source.get("about"), words):
+    mentioned = {
+        key: source
+        for key, source in lookups.items()
+        if _is_mentioned(source.get("about"), words)
+    }
+    # The article about a town has the name of the town, and so does its forecast. Beside
+    # another lookup, an article counts only when the answer says something from it.
+    beside_another = any("text" not in source for source in mentioned.values())
+    for key, source in mentioned.items():
+        if not beside_another or _says_something_from(source, answer):
             used.setdefault(key, source)
     # An answer that names nothing still says what it rests on.
     chosen = list((used or lookups).values()) or _closest(answer, results.values())
@@ -82,6 +91,15 @@ def _is_mentioned(names: Iterable[str] | None, words: set[str]) -> bool:
         for name in names
         if (name_words := _words(name))
     )
+
+
+def _says_something_from(source: Source, answer: str) -> bool:
+    """Whether an answer shares more with the text of a lookup than what it is called."""
+    if "text" not in source:
+        return True
+    named = _long_words(" ".join(source.get("about") or ()))
+    shared = (_long_words(answer) & _long_words(source["text"])) - named
+    return len(shared) >= MIN_SHARED_WITH_ARTICLE
 
 
 def _closest(answer: str, results: Iterable[Source]) -> list[Source]:

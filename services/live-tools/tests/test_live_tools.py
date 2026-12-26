@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app import main, upstream
+from app import lookups, main, upstream
 from app.lookups import away_from, split_article, tidy_extract
 from app.places import Place, split_place
 from app.weather import aqi_band, day_condition
@@ -483,6 +483,62 @@ def test_one_section_with_its_parts(monkeypatch) -> None:
     missing = _get(monkeypatch, "/wikipedia", provider, topic="Titanic", section="Music").json()
     assert "no section called Music" in missing["note"]
     assert missing["introduction"]
+
+
+@pytest.mark.parametrize(
+    ("words", "kept"),
+    [
+        ("college football bowl games December 26 2026", "college football bowl games 2026"),
+        ("site:espn.com bowl schedule Dec 26, 2026 TV times", "bowl 2026"),
+        ('"December 26, 2026" bowl games', "2026 bowl games"),
+        ("2026-27 bowl schedule", "2026-27 bowl"),
+        ("bowl games 2026-12-26", "bowl games 2026"),
+        ("bowl games on 26th Dec. 2026, ESPN", "bowl games 2026"),
+        # A number that is no day is part of the name.
+        ("iPhone 18 release date", "iPhone 18 release"),
+        # Nothing would be left of these.
+        ("what is on today", "what is on today"),
+        ('"The Who"', "The Who"),
+    ],
+)
+def test_a_web_search_is_reworded_for_wikipedia(words: str, kept: str) -> None:
+    assert lookups.key_words(words) == kept
+
+
+def test_articles_for_a_web_search(monkeypatch) -> None:
+    listed = {
+        "bowl games 2026": ["2026 bowl games", "Bowl game"],
+        "bowl games December 26 2026": ["Cactus Bowl", "2026 bowl games", "Mercury"],
+    }
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        titles = listed[request.url.params["gsrsearch"]]
+        assert request.url.params["exintro"] == "1"
+        pages = [
+            {"title": title, "index": index, "extract": f"{title} is\n one. " * 60}
+            | ({"pageprops": {"disambiguation": ""}} if title == "Mercury" else {})
+            for index, title in enumerate(titles, 1)
+        ]
+        return httpx.Response(200, json={"query": {"pages": pages}})
+
+    answer = _get(monkeypatch, "/wikipedia/search", provider, words="bowl games December 26 2026")
+    articles = answer.json()["articles"]
+    assert [article["title"] for article in articles] == [
+        "2026 bowl games",
+        "Cactus Bowl",
+        "Bowl game",
+    ]
+    assert articles[0]["url"] == "https://en.wikipedia.org/wiki/2026_bowl_games"
+    assert articles[0]["text"].startswith("2026 bowl games is one. ")
+    assert len(articles[0]["text"]) <= lookups.MAX_ARTICLE_CHARS
+
+
+def test_no_article_for_a_web_search(monkeypatch) -> None:
+    def provider(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"batchcomplete": True})
+
+    answer = _get(monkeypatch, "/wikipedia/search", provider, words="unclog a sink")
+    assert answer.json() == {"articles": []}
 
 
 @pytest.mark.parametrize("title_page", [None, {"extract": "Mercury may refer to:"}])

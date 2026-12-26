@@ -12,6 +12,7 @@ import html
 import math
 import re
 from datetime import UTC, date, datetime, timedelta
+from itertools import zip_longest
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -27,6 +28,8 @@ WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
 MAX_INTRODUCTION_CHARS = 5_000
 MAX_SECTION_CHARS = 7_500
 MAX_SECTION_NAMES = 60
+MAX_ARTICLES = 4
+MAX_ARTICLE_CHARS = 500
 
 MONTHS = (
     "January", "February", "March", "April", "May", "June", "July",
@@ -180,23 +183,29 @@ async def _article(client: httpx.AsyncClient, title: str) -> dict[str, Any] | No
     return page
 
 
-async def _search_articles(client: httpx.AsyncClient, words: str) -> list[dict[str, Any]]:
-    payload = await get_json(
-        client,
-        WIKIPEDIA_API,
-        {
-            "action": "query",
-            "format": "json",
-            "formatversion": 2,
-            "generator": "search",
-            "gsrsearch": words,
-            "gsrlimit": 6,
-            "prop": "description|pageprops",
-            "ppprop": "disambiguation",
-            "redirects": 1,
-        },
-        provider="Wikipedia",
-    )
+async def _search_articles(
+    client: httpx.AsyncClient, words: str, *, introductions: bool = False
+) -> list[dict[str, Any]]:
+    params: dict[str, Any] = {
+        "action": "query",
+        "format": "json",
+        "formatversion": 2,
+        "generator": "search",
+        "gsrsearch": words,
+        "gsrlimit": 6,
+        "prop": "description|pageprops",
+        "ppprop": "disambiguation",
+        "redirects": 1,
+    }
+    if introductions:
+        params |= {
+            "prop": "description|pageprops|info|extracts",
+            "inprop": "url",
+            "exintro": 1,
+            "explaintext": 1,
+            "exlimit": 6,
+        }
+    payload = await get_json(client, WIKIPEDIA_API, params, provider="Wikipedia")
     pages = _dicts(_dict(_dict(payload).get("query")).get("pages"))
     pages.sort(key=lambda page: page.get("index") if isinstance(page.get("index"), int) else 99)
     return [page for page in pages if not _is_disambiguation(page) and _text(page.get("title"))]
@@ -280,6 +289,65 @@ async def wikipedia(
     name = re.sub(r"\s+\([^()]*\)$", "", title)
     result["sources"] = [{"name": f"Wikipedia: {title}", "url": result["url"], "about": [name]}]
     return result
+
+
+# What a web search has and an article seldom does: Wikipedia wants every word to match.
+_SEARCH_OPERATOR = re.compile(r"(?i)\b(?:site|inurl|intitle|filetype|before|after):\S+")
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+    r"sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+_DAY = r"\d{1,2}(?:st|nd|rd|th)?"
+_CALENDAR_DAY = re.compile(rf"(?i)\b(?:{_MONTH}\s+{_DAY}|{_DAY}\s+{_MONTH})(?!\w)")
+_NUMERIC_DAY = re.compile(r"\b(?:(\d{4})-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/(\d{4}))\b")
+_WORDS_LEFT_OUT = frozenset(
+    (
+        "a an and are at be been by can did do does for from has have how in is it its me my of "
+        "on or that the there these this those to was were what when where which who whom why "
+        "will with you your now today tonight tomorrow yesterday current currently latest "
+        "recent live next upcoming last night date dates time times schedule schedules location "
+        "venue start starts begin begins kickoff tv channel channels espn abc cbs nbc watch "
+        "update updates news online website official monday tuesday wednesday thursday friday "
+        "saturday sunday january february march april may june july august september october "
+        "november december"
+    ).split()
+)
+
+
+def key_words(words: str) -> str:
+    """What a web search is about, without its day, its operators, and its small words."""
+    plain = _SEARCH_OPERATOR.sub(" ", words)
+    dayless = _NUMERIC_DAY.sub(lambda day: day[1] or day[2], _CALENDAR_DAY.sub(" ", plain))
+    kept = [
+        word
+        for word in re.findall(r"[^\s,;:?!()\"\u201c\u201d]+", dayless)
+        if word.casefold() not in _WORDS_LEFT_OUT
+    ]
+    return " ".join(kept) or " ".join(plain.replace('"', " ").split())
+
+
+async def wikipedia_search(client: httpx.AsyncClient, words: str) -> dict[str, Any]:
+    """The articles that fit the words of a web search, the best first."""
+    wordings = dict.fromkeys(wording for wording in (key_words(words), words) if wording)
+    lists = await asyncio.gather(
+        *(_search_articles(client, wording, introductions=True) for wording in wordings)
+    )
+    # The first of each list, then the second of each.
+    ranked = [page for places in zip_longest(*lists) for page in places if page]
+    articles: dict[str, dict[str, Any]] = {}
+    for page in ranked:
+        title = _text(page.get("title"))
+        articles.setdefault(
+            title,
+            {
+                "title": title,
+                "url": page.get("fullurl")
+                or f"https://en.wikipedia.org/wiki/{quote(title.replace(' ', '_'))}",
+                "text": _shorten(_text(page.get("extract")), MAX_ARTICLE_CHARS)
+                or _text(page.get("description")),
+            },
+        )
+    return {"articles": list(articles.values())[:MAX_ARTICLES]}
 
 
 # ---------- Dictionary ----------

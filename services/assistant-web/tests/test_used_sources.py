@@ -118,3 +118,24 @@ def test_one_page_is_listed_once_and_the_list_stays_short() -> None:
     many = [_result(f"Story {n}", f"https://paper.example.com/{n}") for n in range(40)]
     answer = " ".join(page["url"] for page in many)
     assert _titles(answer, [], many) == [f"Story {n}" for n in range(20)]
+
+
+CITY = {
+    "title": "Wikipedia: Aurora, Colorado",
+    "url": "https://en.wikipedia.org/wiki/Aurora,_Colorado",
+    "about": ("Aurora, Colorado",),
+    "text": "Aurora is a home rule city in Colorado. The population was 386,261 at the census.",
+}
+
+
+def test_the_article_about_a_town_is_no_source_for_its_weather() -> None:
+    weather = "Tomorrow in Aurora, Colorado: partly cloudy, with a high of 38°F and light wind."
+    assert _titles(weather, [FORECAST, CITY], []) == ["Weather for Aurora, Colorado"]
+    # It is one when the answer says something from it, or links it.
+    more = "Aurora, Colorado has a population of 386,261 by the census. It will be 38°F there."
+    both = ["Weather for Aurora, Colorado", "Wikipedia: Aurora, Colorado"]
+    assert _titles(more, [FORECAST, CITY], []) == both
+    linked = f"{weather} ([the city]({CITY['url']}))"
+    assert sorted(_titles(linked, [FORECAST, CITY], [])) == both
+    # An answer from articles alone names them as before, however short it is.
+    assert _titles("That is Aurora, Colorado.", [CITY], []) == ["Wikipedia: Aurora, Colorado"]

@@ -74,6 +74,7 @@ required = {
     "on_this_day",
     "recent_earthquakes",
     "search_huggingface_models",
+    "search_wikipedia",
 }
 missing = required - operation_ids
 if missing:

@@ -63,6 +63,8 @@ def test_search_pins_a_locale_instead_of_leaking_the_hosts_geography(
     result = asyncio.run(run())
     assert result.sources == result.found == ()
     for request in requests:
+        if request.url.path == "/wikipedia/search":
+            continue
         params = request.url.params
         assert params["language"] == SEARCH_LANGUAGE != "all"
         assert params["q"] == "who is dr ben carson"
@@ -229,9 +231,24 @@ def test_two_results_of_one_site_get_titles_of_their_own(monkeypatch, tmp_path) 
 
 
 def _search_service(
-    general: list[str], news: list[str], failed: list[list[str]], seen: list[str]
+    general: list[str],
+    news: list[str],
+    failed: list[list[str]],
+    seen: list[str],
+    *,
+    news_failed: list[list[str]] | None = None,
+    articles: list[str] | None = None,
 ) -> Callable[[httpx.Request], httpx.Response]:
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/wikipedia/search":
+            assert set(request.url.params) == {"words"}
+            if articles is None:
+                return httpx.Response(502, json={"detail": "Wikipedia could not be reached"})
+            listed = [
+                {"title": name, "url": f"https://en.wikipedia.org/wiki/{name}", "text": name}
+                for name in articles
+            ]
+            return httpx.Response(200, json={"articles": listed})
         category = request.url.params.get("categories", "general")
         seen.append(category)
         names = news if category == "news" else general
@@ -243,7 +260,7 @@ def _search_service(
             200,
             json={
                 "results": results,
-                "unresponsive_engines": failed if category == "general" else [],
+                "unresponsive_engines": failed if category == "general" else news_failed or [],
             },
         )
 
@@ -275,8 +292,78 @@ def test_a_web_search_that_finds_nothing_goes_on_with_the_news(
     assert seen == categories
     assert [page["title"] for page in data["results"]] == titles
     assert [page["title"] for page in result.found] == titles
-    assert ("news results" in data.get("note", "")) is (len(categories) == 2)
+    assert ("so these are news as well" in data.get("note", "")) is (len(categories) == 2)
     assert ("CAPTCHA" in data.get("engines_without_an_answer", "")) is bool(failed)
+
+
+ALL_NEWS_REFUSED = [
+    ["brave.news", "too many requests"], ["duckduckgo news", "CAPTCHA"], ["google news", "CAPTCHA"]
+]  # fmt: skip
+
+
+def test_wikipedia_answers_when_every_engine_refuses(monkeypatch, tmp_path) -> None:
+    for name, categories in (("web_search", ["general", "news"]), ("news_search", ["news"])):
+        seen: list[str] = []
+        handler = _search_service(
+            [], [], REFUSED, seen, news_failed=ALL_NEWS_REFUSED, articles=["A", "B", "C", "D"]
+        )
+        result = _run_tool(monkeypatch, tmp_path, name, {"query": "bowl games today"}, handler)
+        data = json.loads(result.content)
+        assert seen == categories
+        assert [page["title"] for page in data["results"]] == [
+            "Wikipedia: A", "Wikipedia: B", "Wikipedia: C"
+        ]  # fmt: skip
+        assert "Open the article that fits with fetch_web_page" in data["note"]
+        assert "google news: CAPTCHA" in data["engines_without_an_answer"]
+        # The model may open them, and they are sources only once an answer uses them.
+        assert [page["url"] for page in result.found] == [
+            f"https://en.wikipedia.org/wiki/{article}" for article in "ABC"
+        ]
+        assert result.sources == ()
+
+
+def test_articles_come_after_the_news_and_never_twice(monkeypatch, tmp_path) -> None:
+    news = [f"N{n}" for n in range(8)]
+    handler = _search_service([], news, REFUSED, [], articles=["N0", "A", "B"])
+    result = _run_tool(monkeypatch, tmp_path, "web_search", {"query": "bowl games"}, handler)
+    data = json.loads(result.content)
+    titles = [page["title"] for page in data["results"]]
+    assert titles == ["N0", "N1", "N2", "N3", "N4", "Wikipedia: N0", "Wikipedia: A", "Wikipedia: B"]
+    assert "these are news and Wikipedia articles as well" in data["note"]
+
+
+def test_engines_that_refused_are_left_out_of_the_next_search(monkeypatch, tmp_path) -> None:
+    asked: list[tuple[str, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/wikipedia/search":
+            return httpx.Response(200, json={"articles": []})
+        params = request.url.params
+        asked.append((params.get("categories", "general"), params.get("disabled_engines")))
+        silent = [] if "disabled_engines" in params else ALL_NEWS_REFUSED[:2]
+        return httpx.Response(200, json={"results": [], "unresponsive_engines": silent})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            runner = ToolRunner(client, _settings(tmp_path), searches=Searches(pause_seconds=0))
+            for query in ("storm", "storm in the west"):
+                with pytest.raises(ToolError, match="brave.news: too many requests"):
+                    await runner.run("news_search", {"query": query})
+
+    asyncio.run(run())
+    # One engine found nothing for the first words. It is asked again for the next.
+    assert asked == [("news", None), ("news", "brave.news__news,duckduckgo news__news")]
+
+
+def test_an_article_carries_what_it_said(monkeypatch, tmp_path) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        source = {"name": "Wikipedia: A", "url": "https://en.wikipedia.org/wiki/A", "about": ["A"]}
+        article = {"title": "A", "introduction": "A is a city.", "sections": ["History"]}
+        return httpx.Response(200, json=article | {"sources": [source]})
+
+    result = _run_tool(monkeypatch, tmp_path, "wikipedia", {"topic": "A"}, handler)
+    assert [source["text"] for source in result.sources] == ["A is a city."]
+    assert "text" not in json.loads(result.content)
 
 
 def test_a_search_that_did_not_work_is_not_an_empty_one(monkeypatch, tmp_path) -> None:
