@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import HTTPException
 
-from .places import Place
+from .places import Place, compass_point
 from .upstream import get_json
 
 
@@ -400,6 +400,28 @@ def distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 6371 * 2 * math.asin(math.sqrt(min(1.0, a)))
 
 
+def bearing(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """The compass direction, in degrees, in which the second point lies from the first."""
+    lat1, lat2, east = math.radians(lat1), math.radians(lat2), math.radians(lon2 - lon1)
+    return math.degrees(
+        math.atan2(
+            math.sin(east) * math.cos(lat2),
+            math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(east),
+        )
+    )
+
+
+def away_from(place: Place, latitude: float, longitude: float) -> str:
+    """Like "97 miles (156 km) north of Aurora, Colorado"."""
+    km = distance_km(place.latitude, place.longitude, latitude, longitude)
+    miles = round(km * 0.621371)
+    if miles < 1:
+        return f"less than a mile from {place.name}"
+    toward = compass_point(bearing(place.latitude, place.longitude, latitude, longitude))
+    unit = "mile" if miles == 1 else "miles"
+    return f"{miles} {unit} ({round(km)} km) {toward} of {place.name}"
+
+
 def default_magnitude(*, near_place: bool, days: int) -> float:
     if near_place:
         return 1.0 if days <= 2 else 2.5 if days <= 30 else 3.5
@@ -419,10 +441,11 @@ async def earthquakes(
         if minimum_magnitude is not None
         else default_magnitude(near_place=place is not None, days=days)
     )
+    start = datetime.now(UTC) - timedelta(days=days)
     params: dict[str, Any] = {
         "format": "geojson",
         "limit": QUAKE_LIMIT,
-        "starttime": (datetime.now(UTC) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S"),
+        "starttime": start.strftime("%Y-%m-%dT%H:%M:%S"),
         "minmagnitude": minimum,
         # Near a town the newest matter most; worldwide the largest do.
         "orderby": "time" if place else "magnitude",
@@ -464,21 +487,27 @@ async def earthquakes(
         }
         point = _dict(feature.get("geometry")).get("coordinates")
         if place and isinstance(point, list) and len(point) >= 2:
-            away = distance_km(place.latitude, place.longitude, point[1], point[0])
-            row["miles_away"] = round(away * 0.621371)
-            row["km_away"] = round(away)
+            # The USGS names a place near the quake, so "SW" in it says nothing about the
+            # direction from the town that was asked about.
+            row["from_the_place_asked_about"] = away_from(place, point[1], point[0])
         quakes.append(row)
+    area = f"within 155 miles ({QUAKE_RADIUS_KM} km) of {place.name}" if place else "worldwide"
+    period = "24 hours" if days == 1 else f"{days} days"
+    since = start.astimezone(zone)
     result: dict[str, Any] = {
-        "area": f"within {QUAKE_RADIUS_KM} km (155 miles) of {place.name}" if place else "worldwide",
-        "period": "the last 24 hours" if days == 1 else f"the last {days} days",
-        "minimum_magnitude": minimum,
+        "covers": (
+            f"earthquakes of magnitude {minimum:g} and up, {area}, in the last {period} "
+            f"(since {since:%B} {since.day}, {since.year})"
+        ),
         "order": "newest first" if place else "largest first",
         "earthquakes": quakes,
     }
+    notes = [f"Say that this covers magnitude {minimum:g} and up. Smaller ones are not listed."]
     if not quakes:
-        result["note"] = "The USGS lists none for this area, period and magnitude."
+        notes.insert(0, "The USGS lists none for what this covers.")
     elif len(quakes) >= QUAKE_LIMIT:
-        result["note"] = f"Only the first {QUAKE_LIMIT} are listed, so this is not a full count."
+        notes.append(f"Only the first {QUAKE_LIMIT} are listed, so this is not a full count.")
+    result["note"] = " ".join(notes)
     result["sources"] = [
         {
             "name": "US Geological Survey: recent earthquakes",

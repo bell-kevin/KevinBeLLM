@@ -352,9 +352,9 @@ finished answer, also after a reload. For that the server holds the last questio
 and its answer in memory, never on disk, and only for the session that asked. The
 page has the server drop it once it has the whole answer. Otherwise a running
 answer that no page reads stops after 10 minutes, or after 2 if another chat needs
-the model, and a finished one is dropped after 30 minutes. Stop, New conversation,
-signing out, and changing the password end it at once. Of an answer, the browser stores
-only its random id.
+the model, and a finished one is dropped after 30 minutes. Stop, signing out, and
+changing the password end it at once. New conversation leaves it for `Undo` until the
+next question goes out. Of an answer, the browser stores only its random id.
 
 While the model looks something up, the page says "Looking it up…" and nothing about the
 tools. Finished answers render as Markdown in the browser. The model may cite a tool's

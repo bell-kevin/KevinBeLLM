@@ -21,7 +21,7 @@ import httpx
 from .calculator import calculate
 from .config import Settings
 from .conversions import CurrencyPair, convert, exchanged
-from .dates import clock, compare, known_zone
+from .dates import clock, compare, known_zone, spoken_date
 from .tool_error import ToolError
 from .tool_text import without_template_markup
 
@@ -93,7 +93,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                         "maxLength": 120,
                         "description": "A town, with its state or country when known",
                     },
-                    "forecast_days": {"type": "integer", "minimum": 1, "maximum": 7},
+                    "forecast_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 7,
+                        "description": "Counted from today, so tomorrow is day 2",
+                    },
                     "units": {"type": "string", "enum": ["imperial", "metric"]},
                 },
                 "required": ["location"],
@@ -206,7 +211,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "description": (
                 "Convert an amount between units (length, weight, volume, area, speed, "
                 "temperature, time, data, energy, pressure) or between currencies at the "
-                "latest European Central Bank rate."
+                "European Central Bank's rate of its last working day."
             ),
             "parameters": {
                 "type": "object",
@@ -876,7 +881,8 @@ class ToolRunner:
 
     async def _weather(self, arguments: dict[str, Any]) -> ToolExecution:
         location = _string_argument(arguments, "location", minimum=2, maximum=120)
-        days = _integer_argument(arguments, "forecast_days", 3, 1, 7)
+        # Models ask for 1 day to answer about tomorrow, and would get today alone.
+        days = max(3, _integer_argument(arguments, "forecast_days", 3, 1, 7))
         units = arguments.get("units", "imperial")
         if units not in {"imperial", "metric"}:
             raise ToolError("units must be imperial or metric")
@@ -953,16 +959,23 @@ class ToolRunner:
         rate = payload.get("rate")
         if isinstance(rate, bool) or not isinstance(rate, int | float) or rate <= 0:
             raise ToolError("The exchange rate service returned invalid data")
+        try:
+            # In the same words as the result, so that an answer keeps the two together.
+            day = "of " + spoken_date(date.fromisoformat(_clean(payload.get("published"), 20)))
+        except ValueError:
+            day = "of a day that it does not give"
         return ToolExecution(
             _capped_json(
                 {
                     "amount": f"{float(converted.amount):,.2f} {converted.base}",
-                    "result": f"{exchanged(converted, rate)} {converted.quote}",
-                    "rate": f"1 {converted.base} = {rate} {converted.quote}",
-                    "published": _clean(payload.get("published"), 20) or None,
+                    "result": (
+                        f"{exchanged(converted, rate)} {converted.quote} at the rate {day}"
+                    ),
+                    "rate": f"1 {converted.base} = {rate} {converted.quote}, the rate {day}",
                     "note": (
-                        "A European Central Bank reference rate, set once per working day. "
-                        "Banks and card companies usually charge a little more."
+                        "A European Central Bank reference rate, set once per working day, so "
+                        "say which day it is from. Banks and card companies usually charge a "
+                        "little more."
                     ),
                     "cite": [source["url"] for source in sources],
                 },

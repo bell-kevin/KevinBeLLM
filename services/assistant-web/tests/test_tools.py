@@ -118,6 +118,18 @@ def _no_requests(request: httpx.Request) -> httpx.Response:
                 "near_time_zone": "America/Denver",
             },
         ),
+        # One day is only today, and is what models ask for to answer about tomorrow.
+        (
+            "get_weather",
+            {"location": "Aurora", "forecast_days": 1, "units": "metric"},
+            "/weather",
+            {
+                "location": "Aurora",
+                "forecast_days": "3",
+                "units": "metric",
+                "near_time_zone": "America/Denver",
+            },
+        ),
     ],
 )
 def test_lookups_ask_the_live_tools_service(
@@ -260,8 +272,10 @@ def test_a_currency_conversion_keeps_the_amount_to_itself(monkeypatch, tmp_path)
         handler,
     )
     assert dict(requests[0].url.params) == {"base": "USD", "quote": "EUR"}
-    assert '"result":"1,154.28 EUR"' in result.content
-    assert "2026-12-24" in result.content
+    # The amount and its date are one phrase, so that an answer does not lose the date.
+    data = json.loads(result.content)
+    assert data["result"] == "1,154.28 EUR at the rate of Thursday, December 24, 2026"
+    assert data["rate"] == "1 USD = 0.93502 EUR, the rate of Thursday, December 24, 2026"
     assert result.sources[0]["url"] == "https://frankfurter.dev/"
 
 
