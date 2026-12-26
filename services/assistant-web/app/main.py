@@ -4,6 +4,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated, Any, AsyncIterator, Awaitable, Callable, Literal
@@ -12,7 +13,13 @@ from uuid import uuid4
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -488,6 +495,31 @@ def _safe_static_file(path: Path, static_dir: Path) -> Path | None:
         return None
 
 
+_ASSET_LINK = re.compile(
+    r'(<(?:link|script)\b[^>]*?\s(?:href|src)=")([^":?#]+\.(?:css|js))(?:\?[^"]*)?(?=")'
+)
+
+
+def _versioned_pages(static_dir: Path) -> dict[Path, str]:
+    """Read every page, naming each script and stylesheet by what is in it.
+
+    A changed file gets a new address, so a browser or a cache in between cannot go on
+    using its old copy after an update, whatever it makes of the Cache-Control header.
+    The files ship inside the container image, so once per start is enough.
+    """
+
+    def add_version(link: re.Match[str]) -> str:
+        asset = _safe_static_file(static_dir / link[2], static_dir)
+        if asset is None:
+            return link[0]
+        return f"{link[1]}{link[2]}?v={hashlib.sha256(asset.read_bytes()).hexdigest()[:16]}"
+
+    return {
+        page.resolve(): _ASSET_LINK.sub(add_version, page.read_text(encoding="utf-8"))
+        for page in static_dir.glob("*.html")
+    }
+
+
 async def _close_upstream_response(response: httpx.Response) -> None:
     """Best-effort bounded close; queue release must never depend on its success."""
     try:
@@ -513,6 +545,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_body_slots = asyncio.Semaphore(
         max(1, configured.chat_concurrency + configured.chat_pending)
     )
+
+    pages = _versioned_pages(STATIC_DIR)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -575,10 +609,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if request.url.path.startswith(("/api/", "/v1/")):
             response.headers["Cache-Control"] = "no-store"
         else:
-            # Pages and assets ship inside the container image and change in
-            # place under the same URL on every redeploy, so browsers and the
-            # Cloudflare edge must revalidate them instead of trusting
-            # heuristic freshness derived from Last-Modified.
+            # Pages ship inside the container image and change in place under
+            # the same URL on every redeploy, so browsers and the Cloudflare
+            # edge must revalidate them instead of trusting heuristic freshness
+            # derived from Last-Modified. Cloudflare can replace this header on
+            # scripts and stylesheets, so _versioned_pages also gives those a
+            # new address whenever they change.
             response.headers["Cache-Control"] = "no-cache"
         if configured.secure_cookie:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
@@ -1321,7 +1357,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return RedirectResponse("/login", status_code=302)
         index = _safe_static_file(STATIC_DIR / "index.html", STATIC_DIR)
         if index:
-            return FileResponse(index)
+            return HTMLResponse(pages[index])
         return JSONResponse({"authenticated": True, "service": "assistant-web"})
 
     @application.get("/login")
@@ -1331,7 +1367,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return RedirectResponse("/", status_code=302)
         page = _safe_static_file(STATIC_DIR / "login.html", STATIC_DIR)
         if page:
-            return FileResponse(page)
+            return HTMLResponse(pages[page])
         return JSONResponse({"authenticated": False, "message": "Sign in to continue"})
 
     @application.get("/{asset_path:path}")
@@ -1344,6 +1380,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 user, _token = await optional_user(request)
                 if user is None:
                     return RedirectResponse("/login", status_code=302)
+            if candidate in pages:
+                return HTMLResponse(pages[candidate])
             return FileResponse(candidate)
         raise HTTPException(status_code=404, detail="Not found")
 
