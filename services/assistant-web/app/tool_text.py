@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Tool calls as the model writes them, for requests that carry no tool schema.
+"""Tool calls as text: the ones the model writes, and none in what a lookup returns.
 
 With a schema in the request, llama.cpp describes the tools to the model and parses the
 calls itself, at the price of a grammar that it samples on the CPU. Without one, both
 jobs are done here, so that Fast mode can look things up at full speed.
+
+What a lookup returns is only ever reading matter. The chat template's own markup is
+taken out of it, so that no text from outside is read as part of the conversation.
 """
 
 from __future__ import annotations
@@ -46,6 +49,33 @@ def tools_prompt(definitions: list[dict[str, Any]]) -> str:
         "# Tools\n\nYou have access to the following functions:\n\n"
         f"<tools>\n{listed}\n</tools>\n\n{_FORMAT}"
     )
+
+
+# ---------- Keeping markup out of what a lookup returns ----------
+
+# The template's control tokens, and the tags around calls, results, and thoughts.
+_TEMPLATE_MARKUP_RE = re.compile(
+    r"<\|[^<>|]{0,60}\|?>|</?"
+    r"(?:tool_calls?|tool_responses?|tools|function(?:_calls?)?|parameters?|invoke"
+    r"|think(?:ing)?)"
+    r"\b(?:[^<>]{0,300}>)?",
+    re.IGNORECASE,
+)
+
+
+def without_template_markup(value: Any) -> Any:
+    """A lookup's result with every such mark replaced, in all of its texts."""
+    if isinstance(value, str):
+        # The replacement can't be part of a mark, so that what is left can't form one.
+        return _TEMPLATE_MARKUP_RE.sub("[removed]", value)
+    if isinstance(value, dict):
+        return {
+            without_template_markup(key): without_template_markup(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        return [without_template_markup(item) for item in value]
+    return value
 
 
 # ---------- Keeping tool markup off the page ----------

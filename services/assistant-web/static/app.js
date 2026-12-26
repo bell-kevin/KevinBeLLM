@@ -10,6 +10,8 @@
   const MAX_REQUEST_CHARS = 48_000;
   const MAX_REQUEST_BYTES = 120 * 1024;
   const MAX_STORED_MESSAGES = 64;
+  const MAX_LINKS = 60;
+  const MAX_LINKS_CHARS = 8_000;
   const MAX_JSON_BYTES = 256 * 1024;
   const MAX_SSE_BYTES = 5 * 1024 * 1024;
   const MAX_SSE_LINE_CHARS = 256 * 1024;
@@ -663,6 +665,25 @@
     view.body.append(block);
   }
 
+  // The server opens only pages that the user named or that a lookup returned. It keeps
+  // no conversation, and the request leaves old messages out, so their addresses go along.
+  function conversationLinks(messages) {
+    const links = new Set();
+    let room = MAX_LINKS_CHARS;
+    for (const message of messages.slice().reverse()) {
+      const found = message.role === "user"
+        ? message.content.split(/\s+/).filter((word) => /[^\s.]\.\p{L}{2}/u.test(word))
+        : message.links || [];
+      for (const link of found) {
+        if (links.size < MAX_LINKS && link.length <= Math.min(room, 2_048) && !links.has(link)) {
+          links.add(link);
+          room -= link.length;
+        }
+      }
+    }
+    return [...links];
+  }
+
   function buildBoundedRequest(allMessages, modelId, reasoning, fast) {
     const selected = [];
     let charCount = 0;
@@ -716,6 +737,10 @@
     const timeZone = deviceTimeZone();
     if (timeZone) {
       request.time_zone = timeZone;
+    }
+    const links = conversationLinks(allMessages);
+    if (links.length > 0) {
+      request.links = links;
     }
     const byteLength = () => new TextEncoder().encode(JSON.stringify(request)).byteLength;
     while (byteLength() > MAX_REQUEST_BYTES && selected.length > 1) {
@@ -930,6 +955,9 @@
           view.modelLabel.textContent = matchingModel?.name || boundedText(payload.model, 300);
         }
         renderSources(view, payload.sources);
+        view.links = (Array.isArray(payload.sources) ? payload.sources : [])
+          .map((source) => source?.url)
+          .filter((url) => typeof url === "string");
         break;
       case "error":
         throw new StreamEventError(boundedText(payload.message, 700) || "The model service reported an error.");
@@ -1139,7 +1167,11 @@
         throw new Error("The model completed without returning any text.");
       }
 
-      const assistantMessage = { role: "assistant", content: assistantView.content };
+      const assistantMessage = {
+        role: "assistant",
+        content: assistantView.content,
+        links: assistantView.links || [],
+      };
       const reasoningContent = assistantView.reasoningText?.data || "";
       if (reasoningContent) {
         assistantMessage.reasoning_content = reasoningContent.slice(-MAX_REQUEST_MESSAGE_CHARS);

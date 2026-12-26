@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -20,7 +20,14 @@ from .tool_text import (
     strip_tool_syntax,
     tools_prompt,
 )
-from .tools import ToolError, ToolExecution, ToolRunner, tool_definitions
+from .tools import (
+    ToolError,
+    ToolExecution,
+    ToolRunner,
+    failure_text,
+    tool_definitions,
+    typed_addresses,
+)
 
 
 MAX_INFERENCE_RESPONSE_BYTES = 4 * 1024 * 1024
@@ -405,6 +412,7 @@ numbers and sums is unreliable, and these tools are not. Use the most specific o
 - search_huggingface_models: AI models. The ones you remember are old, so name only what it lists.
 - earthquakes, on_this_day, news_search: what their names say.
 - web_search, then fetch_web_page: anything current or local that the others do not cover.
+  fetch_web_page opens only addresses that the user gave or a lookup returned.
 If a lookup finds nothing, try other words or another tool, then say what you could not confirm.
 When a question needs a place and the user named none, ask which town they mean. Conversation,
 opinions, writing, brainstorming, and code need no lookup.
@@ -638,6 +646,7 @@ async def run_chat(
     reasoning: bool = False,
     fast: bool = False,
     time_zone: str | None = None,
+    links: Iterable[str] = (),
 ) -> tuple[str, list[dict[str, str]]]:
     """Answer the last message, looking things up as often as the model asks to.
 
@@ -645,6 +654,10 @@ async def run_chat(
     token against a grammar, on the CPU, so Fast describes the tools in the prompt
     instead, word for word as the model's own chat template would, and reads the calls
     from the model's text. That leaves the token sampling on the GPUs.
+
+    ``links`` are the addresses from earlier in the conversation, in the user's messages
+    and in the sources of the answers. With the ones in ``user_messages`` and in this
+    answer's lookups, they are the pages that can be opened.
     """
     system_prompt = _system_prompt(settings, time_zone)
     conversation: list[dict[str, Any]] = [
@@ -657,6 +670,11 @@ async def run_chat(
         *user_messages,
     ]
     runner = ToolRunner(client, settings, time_zone)
+    for message in user_messages:
+        if message.get("role") == "user":
+            runner.addresses.add(typed_addresses(message["content"]))
+    for link in links:
+        runner.addresses.add([link, *typed_addresses(link)])
     tool_slots = asyncio.Semaphore(TOOL_PARALLELISM)
     all_sources: list[dict[str, str]] = []
     executed = 0
@@ -802,7 +820,7 @@ async def run_chat(
             pending_tools, tool_results, strict=True
         ):
             if isinstance(result, ToolError):
-                tool_message["content"] = json.dumps({"error": str(result)})
+                tool_message["content"] = failure_text(result)
             else:
                 tool_message["content"] = result.content
                 all_sources.extend(result.sources)

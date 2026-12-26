@@ -328,6 +328,10 @@ conversion sends the two currency codes and not the amount. The calculator and t
 converter refuse notation that people read in two ways, such as `80 + 15%`, and tell the
 model how to write it instead.
 
+A web page opens only at an address that the user gave or that a lookup returned in the
+same conversation, so the model searches for a page instead of guessing where it is. The
+chat template's own markup is taken out of every result before the model reads it.
+
 The bounded tool loop's deployed limits are 20 calls over 12 rounds
 (`MAX_TOOL_CALLS`, `MAX_TOOL_ROUNDS`), set above the 6-11 calls measured on
 representative research questions so a harder one is not cut off mid-investigation;

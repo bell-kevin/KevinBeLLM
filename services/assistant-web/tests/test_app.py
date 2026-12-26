@@ -69,6 +69,7 @@ def test_browser_history_accepts_only_bounded_assistant_reasoning() -> None:
 def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
     fast_values: list[bool] = []
     time_zones: list[str | None] = []
+    all_links: list[list[str]] = []
 
     async def fake_models(_client, _settings):
         return {
@@ -86,11 +87,13 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
         }
 
     async def fake_chat(
-        _client, _settings, model, messages, emit, reasoning=False, fast=False, time_zone=None
+        _client, _settings, model, messages, emit, reasoning=False, fast=False, time_zone=None,
+        links=(),
     ):
         assert messages[-1] == {"role": "user", "content": "hello"}
         fast_values.append(fast)
         time_zones.append(time_zone)
+        all_links.append(list(links))
         await emit("status", {"message": "Testing"})
         # run_chat now streams visible text as the model produces it; main.py no
         # longer re-chunks a finished answer.
@@ -215,12 +218,14 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
                 "model": "recommended:latest",
                 "messages": [{"role": "user", "content": "hello"}],
                 "time_zone": "America/Denver",
+                "links": ["https://example.org/earlier"],
             },
         ) as response:
             "".join(response.iter_text())
         assert response.status_code == 200
         assert fast_values == [True, False]
         assert time_zones == [None, "America/Denver"]
+        assert all_links == [[], ["https://example.org/earlier"]]
 
         assert client.post("/api/auth/logout").status_code == 403
         assert client.post(

@@ -376,6 +376,12 @@ class ChatBody(BaseModel):
     # The device's time zone, so "today" is the user's day and "Aurora" the one near
     # them. It stays on this server. One that the server does not know is ignored.
     time_zone: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_+\-/]{1,64}$")
+    # Addresses from the whole conversation, whose older messages may be left out: what
+    # the user typed, and the sources of the answers. Only these, and what a lookup for
+    # this answer returns, can be opened as a page.
+    links: list[Annotated[str, Field(max_length=2_048)]] = Field(
+        default_factory=list, max_length=60
+    )
 
     @model_validator(mode="after")
     def validate_history(self) -> "ChatBody":
@@ -1036,6 +1042,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             body.reasoning,
                             fast=body.fast,
                             time_zone=body.time_zone,
+                            links=body.links,
                         )
                 finally:
                     request.app.state.chat_slots.release()
