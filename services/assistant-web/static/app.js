@@ -1258,6 +1258,8 @@
     });
 
     window.addEventListener("resize", () => {
+      // Turning a phone changes how many lines a draft wraps to.
+      resizePrompt();
       if (window.matchMedia("(min-width: 781px)").matches) {
         closeSidebar(false);
       }
@@ -1266,7 +1268,6 @@
 
   async function initialize() {
     bindEvents();
-    resizePrompt();
     try {
       const authenticated = await loadSession();
       if (!authenticated) {
@@ -1274,6 +1275,8 @@
       }
       elements.startupScreen.hidden = true;
       elements.appShell.hidden = false;
+      // The box has no height to measure until the workspace is on screen.
+      resizePrompt();
       elements.promptInput.focus();
       await loadModels();
     } catch (error) {
