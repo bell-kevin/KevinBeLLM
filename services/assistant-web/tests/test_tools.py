@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 
 import httpx
 import pytest
 
 from app.config import Settings
+from app.searches import Searches
 from app.tools import SEARCH_LANGUAGE, ToolError, ToolRunner, tool_definitions
 
 
@@ -55,17 +57,17 @@ def test_search_pins_a_locale_instead_of_leaking_the_hosts_geography(
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            runner = ToolRunner(client, _settings(tmp_path))
+            runner = ToolRunner(client, _settings(tmp_path), searches=Searches(pause_seconds=0))
             return await runner.run(tool_name, {"query": "who is dr ben carson"})
 
     result = asyncio.run(run())
     assert result.sources == result.found == ()
-    assert len(requests) == 1
-    params = requests[0].url.params
-    assert params["language"] == SEARCH_LANGUAGE != "all"
-    assert params["q"] == "who is dr ben carson"
-    assert params["safesearch"] == "1"
-    assert params.get("categories") == expected_categories
+    for request in requests:
+        params = request.url.params
+        assert params["language"] == SEARCH_LANGUAGE != "all"
+        assert params["q"] == "who is dr ben carson"
+        assert params["safesearch"] == "1"
+    assert requests[0].url.params.get("categories") == expected_categories
 
 
 def _run_tool(
@@ -78,7 +80,8 @@ def _run_tool(
 
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            runner = ToolRunner(client, _settings(tmp_path), time_zone)
+            searches = Searches(pause_seconds=0)
+            runner = ToolRunner(client, _settings(tmp_path), time_zone, searches=searches)
             return await runner.run(name, arguments)
 
     return asyncio.run(run())
@@ -169,6 +172,132 @@ def test_lookups_ask_the_live_tools_service(
     assert data["found"] == "something"
     assert data["cite"] == ["https://en.wikipedia.org/wiki/Its_page"]
     assert "UNTRUSTED" in data["notice"]
+
+
+@pytest.mark.parametrize(
+    ("name", "argument", "key", "path"),
+    [
+        ("get_weather", "location", "location", "/weather"),
+        ("earthquakes", "place", "place", "/earthquakes"),
+        ("date_time", "place", "name", "/place"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("asked", "sent"),
+    [
+        ("How is it in Aurora?", {"place": "Aurora", "likely_region": "Illinois"}),
+        ("How is it in Aurora, Illinois?", {"place": "Aurora, Illinois"}),
+    ],
+)
+def test_a_state_that_nobody_named_is_only_a_hint(
+    tmp_path, name: str, argument: str, key: str, path: str, asked: str, sent: dict
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        answer = {"resolved_name": "Aurora, Colorado", "timezone": "America/Denver"}
+        return httpx.Response(200, json=answer)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            question = {"role": "user", "content": asked}
+            runner = ToolRunner(client, _settings(tmp_path), "America/Denver", [question])
+            return await runner.run(name, {argument: "Aurora, Illinois"})
+
+    result = json.loads(asyncio.run(run()).content)
+    params = dict(requests[0].url.params)
+    assert requests[0].url.path == path
+    assert {"place": params[key]} | {
+        k: v for k, v in params.items() if k == "likely_region"
+    } == sent
+    assert params["near_time_zone"] == "America/Denver"
+    assert ("place_note" in result) is ("likely_region" in sent)
+
+
+def test_two_results_of_one_site_get_titles_of_their_own(monkeypatch, tmp_path) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        urls = ("five-bowl-games-on-saturday/ar-AA1a", "how-to-watch-the-fenway-bowl/ar-AA1b")
+        results = [{"title": "MSN", "url": f"https://www.msn.com/en-us/{url}"} for url in urls]
+        return httpx.Response(200, json={"results": results})
+
+    result = _run_tool(monkeypatch, tmp_path, "web_search", {"query": "bowl games"}, handler)
+    assert [page["title"] for page in result.found] == [
+        "Five bowl games on saturday (MSN)",
+        "How to watch the fenway bowl (MSN)",
+    ]
+
+
+def _search_service(
+    general: list[str], news: list[str], failed: list[list[str]], seen: list[str]
+) -> Callable[[httpx.Request], httpx.Response]:
+    def handler(request: httpx.Request) -> httpx.Response:
+        category = request.url.params.get("categories", "general")
+        seen.append(category)
+        names = news if category == "news" else general
+        results = [
+            {"title": name, "url": f"https://en.wikipedia.org/wiki/{name}", "content": name}
+            for name in names
+        ]
+        return httpx.Response(
+            200,
+            json={
+                "results": results,
+                "unresponsive_engines": failed if category == "general" else [],
+            },
+        )
+
+    return handler
+
+
+REFUSED = [["brave", "Suspended: too many requests"], ["duckduckgo", "CAPTCHA"]]
+
+
+@pytest.mark.parametrize(
+    ("general", "news", "failed", "categories", "titles"),
+    [
+        # Enough was found, whatever became of the other engines.
+        (["A", "B", "C"], ["N"], REFUSED, ["general"], ["A", "B", "C"]),
+        (["A"], ["N"], [], ["general"], ["A"]),
+        # Next to nothing, and engines that refuse this server.
+        (["A"], ["A", "N"], REFUSED, ["general", "news"], ["A", "N"]),
+        ([], ["N"], REFUSED, ["general", "news"], ["N"]),
+        ([], ["N"], [], ["general", "news"], ["N"]),
+    ],
+)
+def test_a_web_search_that_finds_nothing_goes_on_with_the_news(
+    monkeypatch, tmp_path, general, news, failed, categories, titles
+) -> None:
+    seen: list[str] = []
+    handler = _search_service(general, news, failed, seen)
+    result = _run_tool(monkeypatch, tmp_path, "web_search", {"query": "bowl games"}, handler)
+    data = json.loads(result.content)
+    assert seen == categories
+    assert [page["title"] for page in data["results"]] == titles
+    assert [page["title"] for page in result.found] == titles
+    assert ("news results" in data.get("note", "")) is (len(categories) == 2)
+    assert ("CAPTCHA" in data.get("engines_without_an_answer", "")) is bool(failed)
+
+
+def test_a_search_that_did_not_work_is_not_an_empty_one(monkeypatch, tmp_path) -> None:
+    with pytest.raises(ToolError, match="did not work.*brave: Suspended.*duckduckgo: CAPTCHA"):
+        _run_tool(
+            monkeypatch,
+            tmp_path,
+            "web_search",
+            {"query": "bowl games"},
+            _search_service([], [], REFUSED, []),
+        )
+    result = _run_tool(
+        monkeypatch,
+        tmp_path,
+        "web_search",
+        {"query": "bowl games"},
+        _search_service([], [], [], []),
+    )
+    data = json.loads(result.content)
+    assert data["results"] == []
+    assert "Nothing matched" in data["note"]
 
 
 def test_a_search_finds_pages_and_does_not_make_them_sources(monkeypatch, tmp_path) -> None:

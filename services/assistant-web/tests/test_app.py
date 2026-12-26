@@ -88,7 +88,7 @@ def test_login_session_csrf_models_and_chat(tmp_path, monkeypatch) -> None:
 
     async def fake_chat(
         _client, _settings, model, messages, emit, reasoning=False, fast=False, time_zone=None,
-        links=(),
+        links=(), searches=None,
     ):
         assert messages[-1] == {"role": "user", "content": "hello"}
         fast_values.append(fast)

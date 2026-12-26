@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 import asyncio
+import json
 
 import httpx
 from fastapi import HTTPException
@@ -111,6 +112,88 @@ def test_https_fetch_uses_text_sni_and_idna_host(monkeypatch) -> None:
         "host": "xn--bcher-kva.example",
         "sni": "xn--bcher-kva.example",
     }
+
+
+def _serve_page(
+    monkeypatch, body: bytes, *, status: int = 200, content_type: str = "text/html"
+) -> list[int]:
+    """Answer the next fetch with this page, and list how much of it was read."""
+    read: list[int] = []
+
+    class Response:
+        status_code = status
+        headers = httpx.Headers({"content-type": content_type, "content-length": str(len(body))})
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def aiter_bytes(self):
+            for start in range(0, len(body), 10_000):
+                read.append(len(body[start : start + 10_000]))
+                yield body[start : start + 10_000]
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        def stream(self, *_args, **_kwargs):
+            return Response()
+
+    async def public_resolution(_hostname, _port):
+        return ("203.0.113.10",)
+
+    monkeypatch.setattr("app.tools.httpx.AsyncClient", Client)
+    monkeypatch.setattr("app.tools._resolve_public", public_resolution)
+    return read
+
+
+def test_a_large_page_is_read_up_to_the_limit(monkeypatch) -> None:
+    page = b"<title>Schedule</title><nav>Menu</nav><main><h1>Five games</h1>" + b"<p>A game<p>On TV" * 9_000
+    read = _serve_page(monkeypatch, page)
+    result = asyncio.run(_safe_fetch_page("https://news.example/games", 65_536, 2_000))
+    # Not one part more than it takes to see that the page is over the limit.
+    assert sum(read) == 70_000
+    data = json.loads(result.content)
+    assert data["content"].startswith("Five games\nA game\nOn TV\nA game")
+    assert data["truncated"] is True
+    assert data["title"] == "Schedule"
+    assert "UNTRUSTED" in data["notice"]
+    # The result stays valid JSON at the full length, instead of an excerpt of itself.
+    assert 1_900 < len(result.content) <= 2_000
+
+
+def test_a_short_page_is_whole(monkeypatch) -> None:
+    _serve_page(monkeypatch, b"<title>Hello</title><main><p>" + b"All of it. " * 30 + b"</main>")
+    data = json.loads(
+        asyncio.run(_safe_fetch_page("https://news.example/", 65_536, 2_000)).content
+    )
+    assert data["truncated"] is False
+    assert "note" not in data
+
+
+def test_a_page_without_text_sends_the_model_on(monkeypatch) -> None:
+    _serve_page(monkeypatch, b"<title>MSN</title><div id=root></div><script>go()</script>")
+    result = asyncio.run(
+        _safe_fetch_page("https://www.msn.com/en-us/five-bowl-games-today/ar-AA1", 65_536, 2_000)
+    )
+    assert "Open another result" in json.loads(result.content)["note"]
+    assert result.sources[0]["title"] == "Five bowl games today (MSN)"
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500])
+def test_a_page_that_is_refused_sends_the_model_on(monkeypatch, status: int) -> None:
+    _serve_page(monkeypatch, b"No", status=status)
+    with pytest.raises(ToolError, match=f"HTTP {status}.*Open another result"):
+        asyncio.run(_safe_fetch_page("https://news.example/", 65_536, 2_000))
 
 
 def test_fetch_has_absolute_deadline(monkeypatch) -> None:

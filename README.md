@@ -328,14 +328,23 @@ dates, numbers, and sums is less reliable than these tools:
 
 The browser sends its time zone with each question. The server uses it for "today" and
 to tell same-named towns apart (Aurora is in Colorado for a device on Mountain Time and
-in Illinois for one on Central Time), and never passes it to a provider. A currency
-conversion sends the two currency codes and not the amount. The calculator and the
-converter refuse notation that people read in two ways, such as `80 + 15%`, and tell the
-model how to write it instead.
+in Illinois for one on Central Time), and never passes it to a provider. A state or
+country counts when somebody in the conversation named it. One that the model adds by
+itself is only a hint, for a name that no nearby town has. A currency conversion sends
+the two currency codes and not the amount. The calculator and the converter refuse
+notation that people read in two ways, such as `80 + 15%`, and tell the model how to
+write it instead.
 
 A web page opens only at an address that the user gave or that a lookup returned in the
-same conversation, so the model searches for a page instead of guessing where it is. The
-chat template's own markup is taken out of every result before the model reads it.
+same conversation, so the model searches for a page instead of guessing where it is. Up
+to 2 MB of a page is read, and what is about its subject comes ahead of what surrounds
+it, without the menus. The chat template's own markup is taken out of every result before
+the model reads it.
+
+Search engines refuse a server that asks often. So searches go out one at a time, the
+same words are not searched again within ten minutes, and engines that all refused are
+left alone for as long. A web search whose engines gave no answer goes on with the news
+engines and tells the model which ones failed.
 
 The bounded tool loop's deployed limits are 20 calls over 12 rounds
 (`MAX_TOOL_CALLS`, `MAX_TOOL_ROUNDS`), set above the 6-11 calls measured on

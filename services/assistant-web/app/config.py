@@ -194,7 +194,7 @@ def load_settings() -> Settings:
         default_model=default_model,
         preferred_models=_preferred_models(),
         session_ttl_seconds=_bounded_int("SESSION_TTL_HOURS", 24 * 30, 1, 24 * 30) * 3600,
-        fetch_max_bytes=_bounded_int("FETCH_MAX_BYTES", 262_144, 65_536, 1_048_576),
+        fetch_max_bytes=_bounded_int("FETCH_MAX_BYTES", 2_097_152, 65_536, 4_194_304),
         tool_result_max_chars=_bounded_int("TOOL_RESULT_MAX_CHARS", 12_000, 2_000, 30_000),
         chat_concurrency=_bounded_int("CHAT_CONCURRENCY", 1, 1, 8),
         chat_pending=_bounded_int("CHAT_PENDING", 2, 0, 16),
