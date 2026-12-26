@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+aiosqlite==0.22.1
+argon2-cffi==25.1.0
+fastapi==0.168.4
+httpx==0.29.0
+starlette==1.11.2
+uvicorn==0.58.0
