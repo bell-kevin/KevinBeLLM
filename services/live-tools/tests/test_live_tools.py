@@ -118,6 +118,78 @@ def test_the_town_that_was_meant(
     assert not any("zone" in key or value == zone for key, value in requests[0].url.params.items())
 
 
+@pytest.mark.parametrize(
+    ("asked", "guess", "zone", "results", "resolved"),
+    [
+        # Whichever state is guessed, the town on the user's clock is the one that is meant.
+        ("Aurora", "Illinois", "America/Denver", AURORAS, "Aurora, Colorado"),
+        ("Aurora", "OH", "America/Denver", AURORAS, "Aurora, Colorado"),
+        ("Aurora", "Colorado", "America/Denver", AURORAS, "Aurora, Colorado"),
+        ("Aurora", "Nevada", "America/Denver", AURORAS, "Aurora, Colorado"),
+        ("Aurora", "Ohio, USA", "America/Chicago", AURORAS, "Aurora, Illinois"),
+        # The guess helps where no such town is near.
+        ("Aurora", "Colorado", "Asia/Tokyo", AURORAS, "Aurora, Colorado"),
+        ("Aurora", "Colorado", None, AURORAS, "Aurora, Colorado"),
+        ("Aurora", "Nevada", None, AURORAS, "Aurora, Illinois"),
+        ("Paris", "France", "America/Chicago", PARISES, "Paris, Île-de-France, France"),
+        # What was named still holds.
+        ("Aurora, Illinois", "USA", "America/Denver", AURORAS, "Aurora, Illinois"),
+        ("Aurora, USA", "Ohio", "America/Denver", AURORAS, "Aurora, Colorado"),
+    ],
+)
+def test_a_guessed_state_gives_way_to_the_town_nearby(
+    monkeypatch, asked: str, guess: str, zone: str | None, results: list[dict], resolved: str
+) -> None:
+    requests: list[httpx.Request] = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"results": results})
+
+    params = {"name": asked, "likely_region": guess} | ({"near_time_zone": zone} if zone else {})
+    response = _get(monkeypatch, "/place", provider, **params).json()
+    assert response["resolved_name"] == resolved
+    # The provider is asked for the name alone.
+    assert requests[0].url.params["name"] == asked.split(",")[0]
+    assert not any("region" in key for key in requests[0].url.params)
+
+
+def test_the_first_town_can_have_a_longer_name(monkeypatch) -> None:
+    towns = [
+        _town("City of Aurora", "Ontario", "America/Toronto", 255_324),
+        _town("Aurora", "Colorado", "America/Denver", 113_166),
+    ]
+
+    def resolved(zone: str) -> str:
+        return _get(
+            monkeypatch,
+            "/place",
+            lambda _request: httpx.Response(200, json={"results": towns}),
+            name="Aurora",
+            near_time_zone=zone,
+        ).json()["resolved_name"]
+
+    assert resolved("America/Denver") == "Aurora, Colorado"
+    assert resolved("Asia/Tokyo") == "City of Aurora, Ontario"
+
+
+def test_a_country_needs_no_comma(monkeypatch) -> None:
+    asked: list[str] = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.params["name"])
+        return httpx.Response(200, json={"results": PARISES if asked[-1] == "Paris" else []})
+
+    response = _get(
+        monkeypatch, "/place", provider, name="Paris France", near_time_zone="America/Chicago"
+    )
+    assert response.json()["resolved_name"] == "Paris, Île-de-France, France"
+    assert asked == ["Paris France", "Paris"]
+    response = _get(monkeypatch, "/place", provider, name="Paris Mars")
+    assert response.status_code == 404
+    assert "no Paris in Mars" in response.json()["detail"]
+
+
 def test_a_town_in_the_wrong_state_is_never_used(monkeypatch) -> None:
     response = _get(
         monkeypatch,

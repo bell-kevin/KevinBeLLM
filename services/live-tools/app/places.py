@@ -137,35 +137,48 @@ def _population(result: dict[str, Any]) -> int:
 
 
 def choose_place(
-    results: list[dict[str, Any]], regions: list[str], near_time_zone: str | None
+    results: list[dict[str, Any]],
+    name: str,
+    regions: list[str],
+    near_time_zone: str | None,
+    likely_regions: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Pick the result that was most likely meant.
 
-    With a state or country given, a namesake elsewhere is never used. Without one,
+    With a state or country given, a namesake elsewhere is never used. Among the rest,
     the device's time zone breaks the tie: "Aurora" on Central Time is in Illinois,
     though the geocoder lists Colorado's first. A time zone covers a lot of
     ground, so the nearer town must be at least a fifth of the first one's size, which
     keeps "Paris" in France for someone in Texas.
+
+    Likely regions are a guess at a state or country that nobody named. The town there is
+    used in place of the first one, and gives way to a nearer one in the same manner.
     """
     if regions:
-        return next((result for result in results if _in_regions(result, regions)), None)
+        results = [result for result in results if _in_regions(result, regions)]
     if not results:
         return None
-    top = results[0]
     now = datetime.now(UTC)
-    if not near_time_zone or _same_clock(top.get("timezone"), near_time_zone, now):
-        return top
-    title = str(top.get("name", "")).casefold()
+    likely = [result for result in results if _in_regions(result, likely_regions or [])]
+    top = likely[0] if likely else results[0]
+    # The first one can have a longer name, like "City of Westminster".
+    titles = {name.casefold(), _title(top)}
     local = [
         result
-        for result in results[1:]
-        if str(result.get("name", "")).casefold() == title
+        for result in results
+        if near_time_zone
+        and _title(result) in titles
         and _same_clock(result.get("timezone"), near_time_zone, now)
     ]
     if not local:
         return top
-    nearest = max(local, key=_population)
+    # The first of the whole list if it is nearby, whichever state was guessed.
+    nearest = local[0] if local[0] is results[0] else max(local, key=_population)
     return nearest if _population(nearest) * 5 >= _population(top) else top
+
+
+def _title(result: dict[str, Any]) -> str:
+    return str(result.get("name", "")).casefold()
 
 
 def _label(result: dict[str, Any]) -> str:
@@ -179,12 +192,7 @@ def _label(result: dict[str, Any]) -> str:
     return ", ".join(labels)
 
 
-async def find_place(
-    client: httpx.AsyncClient, text: str, near_time_zone: str | None = None
-) -> Place:
-    name, regions = split_place(text)
-    if len(name) < 2:
-        raise HTTPException(status_code=404, detail="Name a town, like Boulder, Colorado")
+async def _named(client: httpx.AsyncClient, name: str) -> list[dict[str, Any]]:
     payload = await get_json(
         client,
         GEOCODING_URL,
@@ -193,14 +201,33 @@ async def find_place(
         timeout=6.0,
     )
     raw = payload.get("results") if isinstance(payload, dict) else None
-    results = [
+    return [
         item
         for item in (raw if isinstance(raw, list) else [])
         if isinstance(item, dict)
         and isinstance(item.get("latitude"), int | float)
         and isinstance(item.get("longitude"), int | float)
     ]
-    chosen = choose_place(results, regions, near_time_zone)
+
+
+async def find_place(
+    client: httpx.AsyncClient,
+    text: str,
+    near_time_zone: str | None = None,
+    likely_region: str | None = None,
+) -> Place:
+    name, regions = split_place(text)
+    # Behind a comma, as split_place expects a region.
+    likely_regions = split_place(f"{name}, {likely_region}")[1] if likely_region else []
+    if len(name) < 2:
+        raise HTTPException(status_code=404, detail="Name a town, like Boulder, Colorado")
+    results = await _named(client, name)
+    if not results and not regions and " " in name:
+        # "Brighton England" is a town and a country, without the comma between them.
+        town, _, region = name.rpartition(" ")
+        if len(town) >= 2 and (results := await _named(client, town)):
+            name, regions = town, [region]
+    chosen = choose_place(results, name, regions, near_time_zone, likely_regions)
     if chosen is None:
         elsewhere = list(dict.fromkeys(_label(result) for result in results))[:4]
         detail = f"The place search found no {name}"
@@ -211,13 +238,13 @@ async def find_place(
         detail += ". Try the town's full name with its state or country"
         raise HTTPException(status_code=404, detail=detail)
     label = _label(chosen)
-    title = str(chosen.get("name", "")).casefold()
+    title = _title(chosen)
     others = [
         other
         for other in dict.fromkeys(
             _label(result)
             for result in results
-            if str(result.get("name", "")).casefold() == title
+            if _title(result) == title
         )
         if other != label
     ]

@@ -103,6 +103,14 @@ NEAR_TIME_ZONE = Query(
         "towns is meant and is never sent to a data provider."
     ),
 )
+LIKELY_REGION = Query(
+    None,
+    max_length=120,
+    description=(
+        "A guess at the state or country of a place whose user named none. A town of the "
+        "same name in the user's time zone is preferred."
+    ),
+)
 
 
 @app.get(
@@ -129,10 +137,11 @@ async def get_weather_forecast(
         description="Use imperial for Fahrenheit/mph/inches or metric for Celsius/kmh/mm.",
     ),
     near_time_zone: str | None = NEAR_TIME_ZONE,
+    likely_region: str | None = LIKELY_REGION,
 ) -> WeatherResponse:
     """Use this for live/current weather rather than guessing from model knowledge."""
     client: httpx.AsyncClient = app.state.http
-    place = await find_place(client, location, near_time_zone)
+    place = await find_place(client, location, near_time_zone, likely_region)
     report = await weather.report(
         client, place, forecast_days, imperial=units == Units.imperial
     )
@@ -152,8 +161,9 @@ async def get_weather_forecast(
 async def get_place(
     name: str = Query(..., min_length=2, max_length=120),
     near_time_zone: str | None = NEAR_TIME_ZONE,
+    likely_region: str | None = LIKELY_REGION,
 ) -> dict[str, Any]:
-    place = await find_place(app.state.http, name, near_time_zone)
+    place = await find_place(app.state.http, name, near_time_zone, likely_region)
     return {
         "resolved_name": place.name,
         "same_name_elsewhere": list(place.others),
@@ -192,10 +202,13 @@ async def get_earthquakes(
     days: int | None = Query(None, ge=1, le=365),
     minimum_magnitude: float | None = Query(None, ge=0, le=10),
     near_time_zone: str | None = NEAR_TIME_ZONE,
+    likely_region: str | None = LIKELY_REGION,
 ) -> dict[str, Any]:
     """Within 250 km of a place, or the largest worldwide when no place is given."""
     client: httpx.AsyncClient = app.state.http
-    found = await find_place(client, place, near_time_zone) if place else None
+    found = (
+        await find_place(client, place, near_time_zone, likely_region) if place else None
+    )
     return await lookups.earthquakes(client, found, days, minimum_magnitude, near_time_zone)
 
 

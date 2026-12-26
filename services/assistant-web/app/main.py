@@ -42,6 +42,7 @@ from .openai_gateway import (
     read_upstream_json,
     validate_chat_body,
 )
+from .searches import Searches
 from .security import (
     SESSION_COOKIE,
     BoundedRateLimiter,
@@ -544,6 +545,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             trust_env=False,
             limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
         )
+        application.state.searches = Searches()
         application.state.chat_slots = asyncio.Semaphore(configured.chat_concurrency)
         application.state.chat_admission = asyncio.Semaphore(
             configured.chat_concurrency + configured.chat_pending
@@ -1039,6 +1041,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                             fast=body.fast,
                             time_zone=body.time_zone,
                             links=body.links,
+                            searches=request.app.state.searches,
                         )
                 finally:
                     request.app.state.chat_slots.release()
