@@ -566,27 +566,13 @@
     scrollConversation();
   }
 
-  function addToolActivity(view, payload) {
-    const name = boundedText(payload.name, 120).trim() || "live tool";
-    const query = boundedText(payload.query, 500).trim();
-    const item = createElement("div", "activity-item");
-    const icon = createElement("span", "activity-icon", "◇");
-    icon.setAttribute("aria-hidden", "true");
-    const description = query ? `Using ${name} — ${query}` : `Using ${name}`;
-    item.append(icon, createElement("span", "", description));
-    if (view.statusItem) {
-      view.activityList.insertBefore(item, view.statusItem);
-    } else {
-      view.activityList.append(item);
-    }
-    scrollConversation();
+  function clearAssistantStatus(view) {
+    view.statusItem?.remove();
+    view.statusItem = null;
   }
 
   function finishAssistantActivity(view) {
-    if (view.statusItem) {
-      view.statusItem.remove();
-      view.statusItem = null;
-    }
+    clearAssistantStatus(view);
     if (!view.activityList.hasChildNodes()) {
       view.activityList.remove();
     }
@@ -871,14 +857,10 @@
   function restoreAnswer(view, payload) {
     // Everything the server has so far, in one piece. The parts this page already
     // showed are replaced in place, so an open Thinking box stays open.
-    view.activityList.replaceChildren();
-    view.statusItem = null;
-    for (const tool of Array.isArray(payload.tools) ? payload.tools.slice(0, 100) : []) {
-      if (tool && typeof tool === "object") {
-        addToolActivity(view, tool);
-      }
+    clearAssistantStatus(view);
+    if (!payload.content) {
+      setAssistantStatus(view, payload.status);
     }
-    setAssistantStatus(view, payload.status);
     if (view.reasoningText) {
       view.reasoningText.data = "";
     }
@@ -903,14 +885,13 @@
       case "status":
         setAssistantStatus(view, payload.message);
         break;
-      case "tool":
-        addToolActivity(view, payload);
-        break;
       case "delta": {
         const content = typeof payload.content === "string" ? payload.content : "";
         if (view.content.length + content.length > MAX_RESPONSE_CHARS) {
           throw new Error("The model response exceeded the safe display limit.");
         }
+        // The status is about the wait, which ends with the first words.
+        clearAssistantStatus(view);
         view.content += content;
         view.textNode.appendData(content);
         scrollConversation();

@@ -225,5 +225,5 @@ async def search_models(
         "ranked_by": sort_by,
         "models": [describe(row) for row in rows[:limit]],
         "note": " ".join(notes),
-        "source": {"name": "Hugging Face", "url": "https://huggingface.co/models"},
+        "sources": [{"name": "Hugging Face", "url": "https://huggingface.co/models"}],
     }

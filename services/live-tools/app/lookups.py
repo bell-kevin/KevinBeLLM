@@ -479,7 +479,7 @@ async def earthquakes(
         result["note"] = f"Only the first {QUAKE_LIMIT} are listed, so this is not a full count."
     result["sources"] = [
         {
-            "name": "USGS earthquake catalog",
+            "name": "US Geological Survey: recent earthquakes",
             "url": "https://earthquake.usgs.gov/earthquakes/map/",
         }
     ]
@@ -582,7 +582,7 @@ async def exchange_rate(client: httpx.AsyncClient, base: str, quote_code: str) -
         "published": _text(_dict(payload).get("date")) or None,
         "sources": [
             {
-                "name": "Exchange rate from the European Central Bank, through Frankfurter",
+                "name": "European Central Bank exchange rates, through Frankfurter",
                 "url": "https://frankfurter.dev/",
             }
         ],

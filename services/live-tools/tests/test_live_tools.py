@@ -666,6 +666,7 @@ def test_trending_models_come_with_their_dates(monkeypatch) -> None:
     assert result["models"][0].get("parameters") is None
     assert result["models"][2]["needs_approval_to_download"] is True
     assert "copies of the same models are left out" in result["note"]
+    assert result["sources"] == [{"name": "Hugging Face", "url": "https://huggingface.co/models"}]
 
 
 @pytest.mark.parametrize(

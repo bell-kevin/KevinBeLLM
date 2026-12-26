@@ -340,6 +340,11 @@ def test_fast_mode_runs_a_call_the_model_wrote_as_text(monkeypatch, tmp_path) ->
     assert sources == [{"title": "News", "url": "https://news.example/today"}]
     assert ran == [("news_search", {"query": "top news headlines today December 26 2026"})]
     assert ("tool", {"name": "news_search", "query": ran[0][1]["query"]}) in events
+    # What the reader sees of it is one plain line, without the tool or its words.
+    assert [payload["message"] for name, payload in events if name == "status"] == [
+        "Asking the local model…",
+        "Looking it up…",
+    ]
     streamed = "".join(payload["content"] for name, payload in events if name == "delta")
     assert streamed == "Mostly football today."
     # The next round has the call and its result, and still no schema.

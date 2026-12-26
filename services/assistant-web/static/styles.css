@@ -866,14 +866,6 @@ ul {
   padding: 12px 19px 25px;
 }
 
-.sidebar-section-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 7px;
-}
-
 .sidebar-section h2,
 .privacy-card h2 {
   margin-bottom: 0;
@@ -894,31 +886,6 @@ ul {
   box-shadow: 0 0 10px var(--mint-glow);
 }
 
-.section-caption {
-  margin-bottom: 16px;
-  color: var(--faint);
-  font-size: 0.68rem;
-  line-height: 1.5;
-}
-
-.tool-list {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: space-between;
-  gap: 0 12px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tool-list li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 0;
-}
-
 .tool-icon {
   display: inline-flex;
   align-items: center;
@@ -932,12 +899,6 @@ ul {
   border-radius: 8px;
   font-size: 0.61rem;
   font-weight: 850;
-}
-
-.tool-list strong {
-  color: var(--text-soft);
-  font-size: 0.75rem;
-  font-weight: 680;
 }
 
 .privacy-card {
@@ -1597,6 +1558,10 @@ h6.md-heading {
   display: grid;
   gap: 7px;
   margin-bottom: 11px;
+}
+
+.activity-list:empty {
+  display: none;
 }
 
 .activity-item {
@@ -2327,8 +2292,7 @@ h6.md-heading {
 }
 
 /* The side menu on a phone. Everything in it is on screen at once, so nothing
-   scrolls behind the buttons at its top and bottom. What only informs gives way
-   first: the tools become short rows of names, and marks and hints go.
+   scrolls behind the buttons at its top and bottom. Marks and hints give way first.
    A screen too small for the rest scrolls the menu as one piece. */
 @media (max-width: 540px), (max-height: 500px) {
   .sidebar {
@@ -2358,7 +2322,6 @@ h6.md-heading {
   }
 
   .new-chat-button kbd,
-  .sidebar .section-caption,
   .sidebar .privacy-mark {
     display: none;
   }
@@ -2367,21 +2330,9 @@ h6.md-heading {
     padding: 0 19px var(--menu-gap);
   }
 
-  .sidebar .sidebar-section-title {
-    margin-bottom: 4px;
-  }
-
-  .sidebar .tool-list li {
-    padding: clamp(1px, calc(4vh - 26px), 6px) 0;
-  }
-
   .sidebar .tool-icon {
     width: 26px;
     height: 26px;
-  }
-
-  .sidebar .tool-list strong {
-    line-height: 1.25;
   }
 
   /* One link needs no heading of its own on the screen. */
@@ -2475,20 +2426,6 @@ h6.md-heading {
 
   #changePasswordButton {
     margin-left: auto;
-  }
-}
-
-/* The narrowest phones need the width for the names. */
-@media (max-width: 340px) {
-  .sidebar .tool-list .tool-icon {
-    display: none;
-  }
-}
-
-/* Sideways the sidebar is a narrow column of its own from this width up. */
-@media (min-width: 781px) and (max-height: 500px) {
-  .sidebar .tool-list {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

@@ -351,7 +351,8 @@ the model, and a finished one is dropped after 30 minutes. Stop, New conversatio
 signing out, and changing the password end it at once. The browser stores only the
 answer's random id.
 
-Finished answers render as Markdown in the browser. The model may cite a tool's
+While the model looks something up, the page says "Looking it up…" and nothing about the
+tools. Finished answers render as Markdown in the browser. The model may cite a tool's
 public URL inline when it relies on that source; the app does not mechanically
 append a `Sources` list to the answer. Retrieved links also appear in a separate
 citation card. The renderer is a deferred script that degrades safely: if it

@@ -793,6 +793,8 @@ async def run_chat(
         pending_tools: list[
             tuple[str, dict[str, Any], dict[str, Any]]
         ] = []
+        # All that the page shows of a lookup. The "tool" events are for reading the stream.
+        await emit("status", {"message": "Looking it up…"})
         for name, arguments, call_id in parsed_calls:
             tool_message: dict[str, Any] = {"role": "tool", "tool_name": name}
             if call_id:
@@ -825,7 +827,6 @@ async def run_chat(
                 tool_message["content"] = result.content
                 all_sources.extend(result.sources)
             conversation.append(tool_message)
-        await emit("status", {"message": "Reading the tool results…"})
     else:
         # Stop offering tools after the bounded loop and request one grounded answer.
         final_content = await answer_without_tools()

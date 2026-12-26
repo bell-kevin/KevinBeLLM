@@ -151,13 +151,15 @@ def test_lookups_ask_the_live_tools_service(
     assert "UNTRUSTED" in data["notice"]
 
 
-def test_a_model_list_cites_each_model(monkeypatch, tmp_path) -> None:
+def test_a_model_list_is_one_source(monkeypatch, tmp_path) -> None:
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
         model = {"model_id": "Qwen/Qwen4", "url": "https://huggingface.co/Qwen/Qwen4"}
-        return httpx.Response(200, json={"models": [model | {"released": "2026-12-03"}]})
+        source = {"name": "Hugging Face", "url": "https://huggingface.co/models"}
+        models = [model | {"released": "2026-12-03"}]
+        return httpx.Response(200, json={"models": models, "sources": [source]})
 
     # More than the tool gives is read as all that it gives.
     result = _run_tool(monkeypatch, tmp_path, "search_huggingface_models", {"limit": 20}, handler)
@@ -166,9 +168,7 @@ def test_a_model_list_cites_each_model(monkeypatch, tmp_path) -> None:
         "require_gguf": "false",
         "limit": "10",
     }
-    assert result.sources == (
-        {"title": "Qwen/Qwen4", "url": "https://huggingface.co/Qwen/Qwen4"},
-    )
+    assert result.sources == ({"title": "Hugging Face", "url": "https://huggingface.co/models"},)
     assert json.loads(result.content)["models"][0]["released"] == "2026-12-03"
 
 

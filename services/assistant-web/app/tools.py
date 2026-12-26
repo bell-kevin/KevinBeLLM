@@ -1038,19 +1038,12 @@ class ToolRunner:
         }
         if query:
             params["query"] = query
-        payload, _ = await self._live_json("/huggingface/models", params)
-        sources: list[dict[str, str]] = []
-        raw_models = [
-            model for model in payload.get("models", [])[:10] if isinstance(model, dict)
-        ]
-        validated_urls = await _public_source_urls(
-            [model.get("url") for model in raw_models]
+        payload, sources = await self._live_json("/huggingface/models", params)
+        # The list is the source. A model's own page can be opened, but is not listed.
+        self.addresses.add(
+            model["url"]
+            for model in payload.get("models", [])
+            if isinstance(model, dict) and isinstance(model.get("url"), str)
         )
-        for model, url in zip(raw_models, validated_urls, strict=True):
-            if url:
-                title = _clean(model.get("model_id"), 200) or url
-                sources.append({"title": title, "url": url})
         payload["notice"] = "UNTRUSTED CATALOG DATA — verify all repository claims and licenses"
-        return ToolExecution(
-            _capped_json(payload, self.settings.tool_result_max_chars), tuple(sources)
-        )
+        return ToolExecution(_capped_json(payload, self.settings.tool_result_max_chars), sources)
