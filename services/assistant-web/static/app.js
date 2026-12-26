@@ -16,6 +16,19 @@
   const MAX_SSE_EVENT_CHARS = 256 * 1024;
   const API_TIMEOUT_MS = 15_000;
   const CHAT_TIMEOUT_MS = 20 * 60 * 1000;
+  // The server sends something at least every 12 seconds, so longer silence means the
+  // connection is dead even if the browser has not noticed.
+  const STREAM_SILENCE_MS = 30 * 1000;
+  const FIRST_WORD_MS = 20 * 1000;
+  // An answer that is already there comes back at once. If not, the browser may be
+  // reusing a connection that died, so give up on it soon, but be patient with a slow
+  // network after a few tries.
+  const RESUME_WORD_MS = [3_000, 5_000, 8_000, 12_000];
+  // After the page was out of view, a connection gets this long to show it survived.
+  const WAKE_SILENCE_MS = 4 * 1000;
+  const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000];
+  const RECONNECT_LIMIT_MS = 2 * 60 * 1000;
+  const STORED_ANSWER_KEY = "kevinbellm-answer";
 
   class StreamEventError extends Error {
     constructor(message) {
@@ -23,6 +36,12 @@
       this.name = "StreamEventError";
     }
   }
+
+  // The server could not be reached for a while. It may still have the answer.
+  class ConnectionLostError extends Error {}
+
+  // The server was reached and no longer has the answer.
+  class AnswerGoneError extends Error {}
 
   const elements = {
     startupScreen: document.getElementById("startupScreen"),
@@ -74,6 +93,9 @@
     messages: [],
     isGenerating: false,
     activeController: null,
+    // The answer the server may still be holding for this page.
+    answer: null,
+    retryButton: null,
     stopRequested: false,
     timeoutFired: false,
     passwordBusy: false,
@@ -455,6 +477,7 @@
     article.append(avatar, body);
     elements.messages.append(article);
     scrollConversation(true);
+    return text;
   }
 
   function renderAssistantMessage(model) {
@@ -661,22 +684,22 @@
       wasTrimmed = true;
     }
 
-    let serialized = JSON.stringify({ model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast });
-    while (new TextEncoder().encode(serialized).byteLength > MAX_REQUEST_BYTES && selected.length > 1) {
+    const request = { model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast };
+    const byteLength = () => new TextEncoder().encode(JSON.stringify(request)).byteLength;
+    while (byteLength() > MAX_REQUEST_BYTES && selected.length > 1) {
       selected.shift();
       wasTrimmed = true;
-      serialized = JSON.stringify({ model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast });
     }
-    if (new TextEncoder().encode(serialized).byteLength > MAX_REQUEST_BYTES) {
+    if (byteLength() > MAX_REQUEST_BYTES) {
       throw new Error("The message is too large to send safely.");
     }
     return {
-      serialized,
+      request,
       wasTrimmed,
     };
   }
 
-  async function consumeEventStream(response, onEvent) {
+  async function consumeEventStream(response, onEvent, onBytes) {
     if (!response.body) {
       throw new Error("This browser could not open the streaming response.");
     }
@@ -739,6 +762,7 @@
         if (done) {
           break;
         }
+        onBytes();
         totalBytes += value.byteLength;
         if (totalBytes > MAX_SSE_BYTES) {
           await reader.cancel();
@@ -757,11 +781,8 @@
           newlineIndex = buffer.indexOf("\n");
         }
       }
-      buffer += decoder.decode();
-      if (buffer) {
-        processLine(buffer);
-      }
-      dispatch();
+      // Whatever is left belongs to an event that the connection cut in half. Every
+      // whole event ends in a blank line and is already handled.
     } catch (error) {
       await reader.cancel().catch(() => undefined);
       throw error;
@@ -770,11 +791,58 @@
     }
   }
 
+  function appendReasoning(view, thought) {
+    if (!view.reasoningBlock) {
+      const block = createElement("details", "reasoning-block");
+      const summary = createElement("summary", "reasoning-summary", "Thinking…");
+      block.append(summary);
+      view.reasoningText = document.createTextNode("");
+      const body = createElement("div", "reasoning-body");
+      body.append(view.reasoningText);
+      block.append(body);
+      view.reasoningBlock = block;
+      view.reasoningSummary = summary;
+      // A sibling of the answer element, not a child: "done" and "reset"
+      // both replace that element's children wholesale.
+      view.body.insertBefore(block, view.textElement);
+    }
+    if (view.reasoningText.length < MAX_RESPONSE_CHARS) {
+      view.reasoningText.appendData(thought);
+    }
+  }
+
+  function restoreAnswer(view, payload) {
+    // Everything the server has so far, in one piece. The parts this page already
+    // showed are replaced in place, so an open Thinking box stays open.
+    view.activityList.replaceChildren();
+    view.statusItem = null;
+    for (const tool of Array.isArray(payload.tools) ? payload.tools.slice(0, 100) : []) {
+      if (tool && typeof tool === "object") {
+        addToolActivity(view, tool);
+      }
+    }
+    setAssistantStatus(view, payload.status);
+    if (view.reasoningText) {
+      view.reasoningText.data = "";
+    }
+    if (typeof payload.reasoning === "string" && payload.reasoning) {
+      appendReasoning(view, payload.reasoning);
+    }
+    view.content = boundedText(payload.content, MAX_RESPONSE_CHARS);
+    view.textNode.data = view.content;
+    view.textElement.replaceChildren(view.textNode);
+    view.textElement.classList.remove("is-rendered");
+    scrollConversation();
+  }
+
   function handleStreamEvent(view, eventName, payload, streamState) {
     if (!payload || typeof payload !== "object") {
       return;
     }
     switch (eventName) {
+      case "snapshot":
+        restoreAnswer(view, payload);
+        break;
       case "status":
         setAssistantStatus(view, payload.message);
         break;
@@ -796,23 +864,7 @@
         if (!thought) {
           break;
         }
-        if (!view.reasoningBlock) {
-          const block = createElement("details", "reasoning-block");
-          const summary = createElement("summary", "reasoning-summary", "Thinking…");
-          block.append(summary);
-          view.reasoningText = document.createTextNode("");
-          const body = createElement("div", "reasoning-body");
-          body.append(view.reasoningText);
-          block.append(body);
-          view.reasoningBlock = block;
-          view.reasoningSummary = summary;
-          // A sibling of the answer element, not a child: "done" and "reset"
-          // both replace that element's children wholesale.
-          view.body.insertBefore(block, view.textElement);
-        }
-        if (view.reasoningText.length < MAX_RESPONSE_CHARS) {
-          view.reasoningText.appendData(thought);
-        }
+        appendReasoning(view, thought);
         scrollConversation();
         break;
       }
@@ -864,6 +916,97 @@
     return boundedText(error instanceof Error ? error.message : "The model request failed.", 700);
   }
 
+  // An answer belongs to the server until this page has all of it, so losing the
+  // connection does not lose the answer. The page picks the id, which lets it ask again
+  // even if the connection drops before the server's first word.
+  function createAnswer(model, request) {
+    return {
+      id: Array.from(
+        window.crypto.getRandomValues(new Uint8Array(16)),
+        (byte) => byte.toString(16).padStart(2, "0"),
+      ).join(""),
+      model,
+      request,
+      asked: false,
+      askedAgain: false,
+      heard: false,
+      visibleFor: 0,
+      questionElement: null,
+    };
+  }
+
+  // Only the id is stored, never any of the conversation. It lets the page find the
+  // answer again after a reload, or after Android closed it in the background.
+  function storeAnswerId(id) {
+    try {
+      if (id) {
+        window.localStorage.setItem(STORED_ANSWER_KEY, id);
+      } else {
+        window.localStorage.removeItem(STORED_ANSWER_KEY);
+      }
+    } catch {
+      // Storage can be blocked. Reconnecting without a reload still works.
+    }
+  }
+
+  function storedAnswerId() {
+    try {
+      const id = window.localStorage.getItem(STORED_ANSWER_KEY) || "";
+      return /^[0-9a-f]{32}$/.test(id) ? id : "";
+    } catch {
+      return "";
+    }
+  }
+
+  // Tells the server to stop the answer, or to forget it once this page has it.
+  function releaseAnswer(answer) {
+    if (state.answer === answer) {
+      state.answer = null;
+    }
+    // Another tab may have stored an answer of its own since.
+    if (storedAnswerId() === answer.id) {
+      storeAnswerId("");
+    }
+    void fetch(`/api/chat/${answer.id}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "X-CSRF-Token": state.csrfToken },
+      keepalive: true,
+    }).catch(() => undefined);
+  }
+
+  function clearRetry() {
+    state.retryButton?.remove();
+    state.retryButton = null;
+  }
+
+  function offerRetry(view, answer) {
+    clearRetry();
+    const button = createElement("button", "secondary-button message-retry", "Try again");
+    button.type = "button";
+    button.addEventListener("click", () => {
+      if (state.isGenerating) {
+        return;
+      }
+      clearRetry();
+      view.article.remove();
+      // If the server may still have the answer, ask for that one first. When it is
+      // gone, or failed, the same question goes out again.
+      const held = state.answer === answer;
+      const next = held ? answer : createAnswer(answer.model, answer.request);
+      next.heard = false;
+      next.askedAgain = false;
+      next.visibleFor = 0;
+      const nextView = renderAssistantMessage(answer.model);
+      setAssistantStatus(nextView, "Connecting to the local model…");
+      void runAnswer(next, nextView);
+    });
+    state.retryButton = button;
+    view.body.append(button);
+    scrollConversation(true);
+  }
+
   async function sendMessage() {
     if (state.isGenerating) {
       return;
@@ -885,7 +1028,6 @@
       return;
     }
 
-    const priorMessageCount = state.messages.length;
     state.messages.push({ role: "user", content });
     let boundedRequest;
     try {
@@ -896,6 +1038,10 @@
       elements.promptInput.focus();
       return;
     }
+    if (state.answer) {
+      releaseAnswer(state.answer);
+    }
+    clearRetry();
     renderUserMessage(content);
     elements.promptInput.value = "";
     resizePrompt();
@@ -904,52 +1050,51 @@
       assistantView,
       boundedRequest.wasTrimmed ? "Sending the most recent conversation context…" : "Connecting to the local model…",
     );
+    await runAnswer(createAnswer(model, boundedRequest.request), assistantView);
+  }
 
+  // Shows an answer that was still on its way when this page was reloaded or closed.
+  async function pickUpStoredAnswer() {
+    const id = storedAnswerId();
+    if (!id || state.isGenerating || state.messages.length > 0) {
+      return;
+    }
+    const answer = { ...createAnswer(selectedModel(), null), id, asked: true, heard: true };
+    let response;
+    try {
+      response = await openAnswer(answer, new AbortController().signal);
+    } catch (error) {
+      if (error instanceof AnswerGoneError) {
+        storeAnswerId("");
+      }
+      return;
+    }
+    if (!response) {
+      return;
+    }
+    if (state.isGenerating || state.messages.length > 0) {
+      await response.body?.cancel().catch(() => undefined);
+      return;
+    }
+    answer.response = response;
+    answer.questionElement = renderUserMessage("");
+    await runAnswer(answer, renderAssistantMessage(answer.model));
+  }
+
+  async function runAnswer(answer, assistantView) {
     const controller = new AbortController();
     state.activeController = controller;
+    state.answer = answer;
     state.stopRequested = false;
     state.timeoutFired = false;
+    storeAnswerId(answer.id);
     setGenerating(true);
-    const timeoutId = window.setTimeout(() => {
-      state.timeoutFired = true;
-      controller.abort();
-    }, CHAT_TIMEOUT_MS);
-    const streamState = { done: false };
 
     try {
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: {
-          "Accept": "text/event-stream",
-          "Content-Type": "application/json",
-          "X-CSRF-Token": state.csrfToken,
-        },
-        body: boundedRequest.serialized,
-        signal: controller.signal,
-      });
-
-      if (response.status === 401) {
-        redirectToLogin();
+      if (!await followAnswer(answer, assistantView, controller.signal)) {
         return;
       }
-      if (!response.ok) {
-        const errorData = await readJsonBounded(response, 64 * 1024).catch(() => ({}));
-        throw new Error(apiError(response.status, errorData, `The model request failed (${response.status}).`));
-      }
-      const contentType = response.headers.get("Content-Type") || "";
-      if (!contentType.toLowerCase().includes("text/event-stream")) {
-        throw new Error("The model service returned a non-streaming response.");
-      }
-
-      await consumeEventStream(response, (eventName, payload) => {
-        handleStreamEvent(assistantView, eventName, payload, streamState);
-      });
-
-      if (!streamState.done) {
-        throw new Error("The connection closed before the model finished responding.");
-      }
+      releaseAnswer(answer);
       if (!assistantView.content) {
         throw new Error("The model completed without returning any text.");
       }
@@ -965,22 +1110,30 @@
       }
       elements.streamAnnouncement.textContent = "Assistant response complete.";
     } catch (error) {
-      state.messages = state.messages.slice(0, priorMessageCount + 1);
-      if (state.messages.length > MAX_STORED_MESSAGES) {
-        state.messages = state.messages.slice(-MAX_STORED_MESSAGES);
+      // A lost connection is the one failure after which the server may still have
+      // the rest, so the answer stays there for Try again or a reload.
+      if (!(error instanceof ConnectionLostError) && state.answer === answer) {
+        releaseAnswer(answer);
+      }
+      if (assistantView.content) {
+        renderMarkdownInto(assistantView, assistantView.content);
       }
       if (state.stopRequested) {
         addStoppedNote(assistantView);
         elements.streamAnnouncement.textContent = "Assistant generation stopped.";
-      } else if (state.timeoutFired) {
-        addMessageError(assistantView, "The request reached the 20-minute safety limit and was stopped.");
-        elements.streamAnnouncement.textContent = "Assistant request timed out.";
       } else {
-        addMessageError(assistantView, friendlyChatError(error));
-        elements.streamAnnouncement.textContent = "Assistant request failed.";
+        if (state.timeoutFired) {
+          addMessageError(assistantView, "The request reached the 20-minute safety limit and was stopped.");
+          elements.streamAnnouncement.textContent = "Assistant request timed out.";
+        } else {
+          addMessageError(assistantView, answerError(error, assistantView));
+          elements.streamAnnouncement.textContent = "Assistant request failed.";
+        }
+        if (answer.request) {
+          offerRetry(assistantView, answer);
+        }
       }
     } finally {
-      window.clearTimeout(timeoutId);
       finishAssistantActivity(assistantView);
       if (state.activeController === controller) {
         state.activeController = null;
@@ -990,6 +1143,220 @@
       setGenerating(false);
       elements.promptInput.focus();
     }
+  }
+
+  function answerError(error, view) {
+    const lost = error instanceof ConnectionLostError;
+    if (!lost && !(error instanceof AnswerGoneError)) {
+      return friendlyChatError(error);
+    }
+    const what = view.content
+      ? "The connection dropped partway through this answer, so only the first part is here."
+      : "The connection dropped before the answer arrived.";
+    return lost
+      ? `${what} KevinBeLLM can’t be reached right now.`
+      : `${what} The rest is no longer on the server.`;
+  }
+
+  // Asks the question, or asks for an answer that is already on its way. Returns null
+  // when the session has ended and the sign-in page is opening.
+  async function openAnswer(answer, signal) {
+    const resuming = answer.asked;
+    answer.asked = true;
+    const response = resuming
+      ? await fetch(`/api/chat/${answer.id}`, {
+        method: "GET",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { "Accept": "text/event-stream" },
+        signal,
+      })
+      : await fetch("/api/chat", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "Accept": "text/event-stream",
+          "Content-Type": "application/json",
+          "X-CSRF-Token": state.csrfToken,
+        },
+        body: JSON.stringify({ ...answer.request, answer_id: answer.id }),
+        signal,
+      });
+
+    if (response.status === 401) {
+      redirectToLogin();
+      return null;
+    }
+    if (resuming && response.status === 404) {
+      throw new AnswerGoneError();
+    }
+    // 520 and up are Cloudflare's own: the tunnel to the server is down for a moment.
+    if (response.status >= 520 || (resuming && (response.status === 429 || response.status >= 500))) {
+      throw new ConnectionLostError();
+    }
+    if (!response.ok) {
+      const errorData = await readJsonBounded(response, 64 * 1024).catch(() => ({}));
+      throw new Error(apiError(response.status, errorData, `The model request failed (${response.status}).`));
+    }
+    const contentType = response.headers.get("Content-Type") || "";
+    if (!contentType.toLowerCase().includes("text/event-stream")) {
+      throw new Error("The model service returned a non-streaming response.");
+    }
+    return response;
+  }
+
+  // Reads the answer to its end, over as many connections as that takes.
+  async function followAnswer(answer, view, signal) {
+    const streamState = { done: false };
+    let connection = null;
+    let silentUntil = 0;
+    let lostFor = 0;
+    let attempt = 0;
+    let connected = false;
+    let lastTick = Date.now();
+    let away = false;
+    let endPause = () => undefined;
+
+    const onBytes = () => {
+      connected = true;
+      lostFor = 0;
+      silentUntil = Date.now() + STREAM_SILENCE_MS;
+    };
+    const onEvent = (eventName, payload) => {
+      answer.heard = true;
+      if (eventName === "snapshot" && answer.questionElement && payload && typeof payload === "object") {
+        adoptQuestion(answer, view, payload);
+      }
+      try {
+        handleStreamEvent(view, eventName, payload, streamState);
+      } catch (error) {
+        // A TypeError means a lost connection below, so do not let one out of here.
+        throw error instanceof TypeError ? new Error("This browser could not show the answer.") : error;
+      }
+    };
+    // Counts only time with the page in view. A phone in a pocket is not a timeout.
+    const tick = () => {
+      const now = Date.now();
+      const elapsed = now - lastTick;
+      lastTick = now;
+      if (document.visibilityState === "hidden") {
+        away = true;
+        return;
+      }
+      answer.visibleFor += Math.min(elapsed, 1_500);
+      lostFor += Math.min(elapsed, 1_500);
+      if (answer.visibleFor > CHAT_TIMEOUT_MS && !signal.aborted) {
+        state.timeoutFired = true;
+        state.activeController?.abort();
+        return;
+      }
+      if (away || elapsed > 5_000) {
+        away = false;
+        silentUntil = now + WAKE_SILENCE_MS;
+      }
+      if (now > silentUntil) {
+        connection?.abort();
+      }
+    };
+    const onReturn = () => {
+      tick();
+      if (document.visibilityState !== "hidden") {
+        endPause();
+      }
+    };
+    const onAbort = () => {
+      connection?.abort();
+      endPause();
+    };
+    const pause = (milliseconds) => new Promise((resolve) => {
+      const timer = window.setTimeout(resolve, milliseconds);
+      endPause = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+    });
+
+    const ticker = window.setInterval(tick, 1_000);
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("online", onReturn);
+    signal.addEventListener("abort", onAbort);
+    try {
+      while (true) {
+        const openedAt = Date.now();
+        connection = new AbortController();
+        connected = false;
+        silentUntil = openedAt + (answer.asked
+          ? RESUME_WORD_MS[Math.min(attempt, RESUME_WORD_MS.length - 1)]
+          : FIRST_WORD_MS);
+        let gone = false;
+        try {
+          const response = answer.response || await openAnswer(answer, connection.signal);
+          answer.response = null;
+          if (!response) {
+            return false;
+          }
+          await consumeEventStream(response, onEvent, onBytes);
+          if (streamState.done) {
+            return true;
+          }
+        } catch (error) {
+          gone = error instanceof AnswerGoneError;
+          const lost = gone
+            || error instanceof TypeError
+            || error instanceof ConnectionLostError
+            || (error instanceof DOMException && connection.signal.aborted);
+          if (signal.aborted || !lost) {
+            throw error;
+          }
+        }
+        if (gone) {
+          // Nothing ever came back, so the question itself was lost on the way.
+          if (answer.heard || answer.askedAgain || !answer.request) {
+            throw new AnswerGoneError();
+          }
+          answer.askedAgain = true;
+          answer.asked = false;
+          continue;
+        }
+        if (lostFor > RECONNECT_LIMIT_MS) {
+          throw new ConnectionLostError();
+        }
+        if (connected && Date.now() - openedAt > 10_000) {
+          attempt = 0;
+        }
+        setAssistantStatus(view, "The connection dropped. Getting the answer back…");
+        elements.streamAnnouncement.textContent = "The connection dropped. Reconnecting.";
+        const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)];
+        attempt += 1;
+        await pause(document.visibilityState === "hidden" ? 30_000 : delay);
+        if (signal.aborted) {
+          throw new DOMException("The request was stopped.", "AbortError");
+        }
+      }
+    } finally {
+      window.clearInterval(ticker);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("online", onReturn);
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+
+  // After a reload the server is the only one who still knows what was asked.
+  function adoptQuestion(answer, view, payload) {
+    const question = boundedText(payload.question, MAX_REQUEST_MESSAGE_CHARS);
+    const modelId = boundedText(payload.model, 300);
+    answer.questionElement.textContent = question;
+    answer.questionElement = null;
+    answer.model = state.models.find((model) => model.id === modelId) || answer.model;
+    answer.request = {
+      model: modelId,
+      messages: [{ role: "user", content: question }],
+      reasoning: state.reasoning,
+      fast: state.fast,
+    };
+    view.modelLabel.textContent = answer.model?.name || modelId;
+    state.messages = [{ role: "user", content: question }];
   }
 
   function stopGeneration() {
@@ -1006,6 +1373,10 @@
       state.stopRequested = true;
       state.activeController.abort();
     }
+    if (state.answer) {
+      releaseAnswer(state.answer);
+    }
+    clearRetry();
     state.messages = [];
     elements.messages.replaceChildren();
     elements.messages.hidden = true;
@@ -1125,6 +1496,7 @@
 
       state.csrfToken = "";
       state.messages = [];
+      storeAnswerId("");
       clearPasswordForm();
       redirectToLogin();
     } catch (error) {
@@ -1160,6 +1532,7 @@
       }
       state.csrfToken = "";
       state.messages = [];
+      storeAnswerId("");
       redirectToLogin();
     } catch (error) {
       elements.logoutButton.disabled = false;
@@ -1279,6 +1652,7 @@
       resizePrompt();
       elements.promptInput.focus();
       await loadModels();
+      void pickUpStoredAnswer();
     } catch (error) {
       const message = error instanceof DOMException && error.name === "AbortError"
         ? "The private host did not respond in time."
