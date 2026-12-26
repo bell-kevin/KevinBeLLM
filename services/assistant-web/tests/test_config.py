@@ -24,6 +24,19 @@ def test_inference_defaults_to_llamacpp(monkeypatch) -> None:
     assert settings.api_token_ttl_seconds == 30 * 24 * 3600
 
 
+def test_a_sign_in_lasts_thirty_days_and_never_longer(monkeypatch) -> None:
+    _clear_inference_environment(monkeypatch)
+    monkeypatch.delenv("SESSION_TTL_HOURS", raising=False)
+    assert load_settings().session_ttl_seconds == 30 * 24 * 3600
+
+    monkeypatch.setenv("SESSION_TTL_HOURS", "24")
+    assert load_settings().session_ttl_seconds == 24 * 3600
+
+    monkeypatch.setenv("SESSION_TTL_HOURS", "721")
+    with pytest.raises(RuntimeError):
+        load_settings()
+
+
 def test_llamacpp_inference_configuration(monkeypatch) -> None:
     _clear_inference_environment(monkeypatch)
     monkeypatch.setenv("INFERENCE_BASE_URL", "http://127.0.0.1:8081/")

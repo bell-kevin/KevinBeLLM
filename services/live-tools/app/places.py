@@ -50,6 +50,16 @@ _REGION_ALIASES = {
 NWS_COUNTRY_CODES = frozenset({"us", "pr", "gu", "vi", "as", "mp"})
 
 
+COMPASS_POINTS = (
+    "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest",
+)  # fmt: skip
+
+
+def compass_point(degrees: float) -> str:
+    """The nearest of the eight points. North is 0 and east is 90."""
+    return COMPASS_POINTS[round(degrees / 45) % 8]
+
+
 @dataclass(frozen=True, slots=True)
 class Place:
     name: str

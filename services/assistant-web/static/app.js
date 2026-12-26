@@ -31,6 +31,15 @@
   const RECONNECT_DELAYS_MS = [500, 1_000, 2_000, 4_000, 8_000];
   const RECONNECT_LIMIT_MS = 2 * 60 * 1000;
   const STORED_ANSWER_KEY = "kevinbellm-answer";
+  const STORED_MODE_KEY = "kevinbellm-mode";
+  // Exactly one is chosen. Each one's hint, and what it asks of the server.
+  const MODES = {
+    fast: { hint: "Fast answers right away.", request: { reasoning: false, fast: true } },
+    think: {
+      hint: "Think reasons first, so the answer starts later.",
+      request: { reasoning: true, fast: false },
+    },
+  };
 
   class StreamEventError extends Error {
     constructor(message) {
@@ -53,13 +62,15 @@
     sidebarClose: document.getElementById("sidebarClose"),
     sidebarScrim: document.getElementById("sidebarScrim"),
     newChatButton: document.getElementById("newChatButton"),
+    headerNewChat: document.getElementById("headerNewChat"),
+    undoNotice: document.getElementById("undoNotice"),
+    undoButton: document.getElementById("undoButton"),
     accountName: document.getElementById("accountName"),
     accountEmail: document.getElementById("accountEmail"),
     accountAvatar: document.getElementById("accountAvatar"),
     changePasswordButton: document.getElementById("changePasswordButton"),
     logoutButton: document.getElementById("logoutButton"),
-    fastToggle: document.getElementById("fastToggle"),
-    reasoningToggle: document.getElementById("reasoningToggle"),
+    modeChoice: document.getElementById("modeChoice"),
     composerNote: document.getElementById("composerNote"),
     modelSelect: document.getElementById("modelSelect"),
     modelMeta: document.getElementById("modelMeta"),
@@ -95,19 +106,18 @@
     user: null,
     models: [],
     defaultModel: "",
-    fastModeAvailable: false,
     messages: [],
     isGenerating: false,
     activeController: null,
     // The answer the server may still be holding for this page.
     answer: null,
     retryButton: null,
+    // The conversation before a new one was started, for Undo.
+    previous: null,
     stopRequested: false,
     timeoutFired: false,
     passwordBusy: false,
-    fast: false,
-    // Mirrors DEFAULT_REASONING on the server: thinking is on unless turned off.
-    reasoning: true,
+    mode: "think",
   };
 
   // The server needs it for "today" and to tell same-named towns apart. The pattern is
@@ -126,15 +136,31 @@
     elements.composerNote.hidden = !text;
   }
 
-  function updateModeHint() {
-    const notes = [];
-    if (state.fast) {
-      notes.push("Fast mode on: quicker answers, and lookups still work.");
+  function setMode(mode) {
+    state.mode = mode;
+    for (const option of elements.modeChoice.querySelectorAll("input")) {
+      option.checked = option.value === mode;
     }
-    if (state.reasoning) {
-      notes.push("Extended thinking on: the model reasons first, so the answer starts later.");
+    setComposerHint(MODES[mode].hint);
+  }
+
+  // The choice stays on this device. A first visit starts with Think.
+  function storedMode() {
+    try {
+      const mode = window.localStorage.getItem(STORED_MODE_KEY);
+      return Object.hasOwn(MODES, mode) ? mode : "think";
+    } catch {
+      return "think";
     }
-    setComposerHint(notes.join(" "));
+  }
+
+  function chooseMode(mode) {
+    setMode(mode);
+    try {
+      window.localStorage.setItem(STORED_MODE_KEY, mode);
+    } catch {
+      // Storage can be blocked. The choice then lasts until the page closes.
+    }
   }
 
   function createElement(tagName, className, text) {
@@ -380,16 +406,6 @@
         .map(normalizeModel)
         .filter((model) => model && !uniqueIds.has(model.id) && uniqueIds.add(model.id));
       state.defaultModel = boundedText(data.default_model, 300).trim();
-      state.fastModeAvailable = data.fast_mode_available === true;
-      elements.fastToggle.hidden = !state.fastModeAvailable;
-      if (!state.fastModeAvailable) {
-        state.fast = false;
-        elements.fastToggle.setAttribute("aria-checked", "false");
-        elements.fastToggle.classList.remove("is-on");
-      }
-      // Thinking is on by default, so its latency note has to render on load and
-      // not only when a toggle is clicked or fast mode happens to be unavailable.
-      updateModeHint();
       updateModelPicker();
       elements.modelSelect.replaceChildren();
 
@@ -469,29 +485,120 @@
     }
   }
 
+  // A new question starts at the end of the conversation. The page then moves with the
+  // answer until its first line is at the top, and stays there, so that a finished answer
+  // reads from its start. A reader who scrolls away is left where they are.
   let scrollFrame = null;
-  let forcePendingScroll = false;
+  let endPending = false;
+  let movesWithAnswer = false;
+  let lastPosition = 0;
+  let readerMoved = false;
+  let readerMovedAt = -Infinity;
+  const READER_PAUSE_MS = 300;
 
-  function scrollConversation(force = false) {
-    forcePendingScroll = forcePendingScroll || force;
+  // "end", "start" of the last answer, or "" for anywhere else.
+  let place = "";
+  let conversationSize = "";
+
+  function measureConversation() {
+    return `${elements.chatScroll.clientWidth}x${elements.chatScroll.clientHeight}`;
+  }
+
+  function endPosition() {
+    return elements.chatScroll.scrollHeight - elements.chatScroll.clientHeight;
+  }
+
+  // Until an answer fills the page, its start can't be at the top, and this is the end.
+  function startPosition() {
+    const last = elements.messages.lastElementChild;
+    if (!last?.classList.contains("message-assistant")) {
+      return endPosition();
+    }
+    const above = last.getBoundingClientRect().top - elements.chatScroll.getBoundingClientRect().top;
+    return Math.min(elements.chatScroll.scrollTop + above, endPosition());
+  }
+
+  function moveTo(position) {
+    elements.chatScroll.scrollTop = position;
+    lastPosition = elements.chatScroll.scrollTop;
+    conversationSize = measureConversation();
+  }
+
+  function scrollConversation(toEnd = false) {
+    endPending = endPending || toEnd;
     if (scrollFrame !== null) {
       return;
     }
     scrollFrame = window.requestAnimationFrame(() => {
       scrollFrame = null;
-      const distanceFromBottom = elements.chatScroll.scrollHeight
-        - elements.chatScroll.scrollTop
-        - elements.chatScroll.clientHeight;
-      if (forcePendingScroll || distanceFromBottom < 150) {
-        elements.chatScroll.scrollTop = elements.chatScroll.scrollHeight;
+      if (endPending) {
+        moveTo(endPosition());
+        movesWithAnswer = true;
+        readerMoved = false;
+      } else if (movesWithAnswer && performance.now() - readerMovedAt > READER_PAUSE_MS) {
+        // A finger that only brushed the page leaves it about where it was.
+        movesWithAnswer = !readerMoved
+          || Math.abs(elements.chatScroll.scrollTop - lastPosition) < 24;
+        readerMoved = false;
+        if (movesWithAnswer) {
+          moveTo(startPosition());
+        }
       }
-      forcePendingScroll = false;
+      endPending = false;
+      notePlace();
     });
+  }
+
+  function noteReaderMoved() {
+    readerMoved = true;
+    readerMovedAt = performance.now();
+  }
+
+  function noteScroll() {
+    // A page that was flicked keeps going after the finger is gone.
+    if (performance.now() - readerMovedAt < READER_PAUSE_MS) {
+      readerMovedAt = performance.now();
+    }
+    notePlace();
+  }
+
+  function notePlace() {
+    // Between a new size and keepPlace, the position still belongs to the old size.
+    if (measureConversation() !== conversationSize) {
+      return;
+    }
+    const position = elements.chatScroll.scrollTop;
+    if (endPosition() - position < 24) {
+      place = "end";
+    } else {
+      place = Math.abs(startPosition() - position) < 4 ? "start" : "";
+    }
+  }
+
+  // A longer draft, a notice, the keyboard, or turning the phone changes the size of the
+  // conversation. Whoever was at its last line, or at the start of the answer, still is.
+  function keepPlace() {
+    const reading = performance.now() - readerMovedAt < READER_PAUSE_MS;
+    if (place && !reading && !elements.messages.hidden) {
+      moveTo(place === "end" ? endPosition() : startPosition());
+    } else {
+      conversationSize = measureConversation();
+    }
+  }
+
+  // The keyboard covers half of a phone, so there it opens only for a tap in the box.
+  const touchScreen = window.matchMedia("(pointer: coarse)");
+
+  function focusPrompt() {
+    if (!touchScreen.matches) {
+      elements.promptInput.focus();
+    }
   }
 
   function revealMessages() {
     elements.emptyState.hidden = true;
     elements.messages.hidden = false;
+    elements.headerNewChat.hidden = false;
   }
 
   function renderUserMessage(content) {
@@ -587,7 +694,7 @@
 
   function addStoppedNote(view) {
     view.body.append(createElement("p", "message-stopped-note", "Generation stopped. Partial output was not added to the next request’s context."));
-    scrollConversation(true);
+    scrollConversation();
   }
 
   // markdown.js is a separate deferred script. Destructuring it here would make
@@ -670,7 +777,7 @@
     return [...links];
   }
 
-  function buildBoundedRequest(allMessages, modelId, reasoning, fast) {
+  function buildBoundedRequest(allMessages, modelId, mode) {
     const selected = [];
     let charCount = 0;
     let wasTrimmed = false;
@@ -719,7 +826,7 @@
       wasTrimmed = true;
     }
 
-    const request = { model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast };
+    const request = { model: modelId, messages: selected, ...MODES[mode].request };
     const timeZone = deviceTimeZone();
     if (timeZone) {
       request.time_zone = timeZone;
@@ -939,6 +1046,8 @@
         view.links = (Array.isArray(payload.sources) ? payload.sources : [])
           .map((source) => source?.url)
           .filter((url) => typeof url === "string");
+        // The finished text and its sources can be a little taller than the preview.
+        scrollConversation();
         break;
       case "error":
         throw new StreamEventError(boundedText(payload.message, 700) || "The model service reported an error.");
@@ -1022,6 +1131,17 @@
     state.retryButton = null;
   }
 
+  // Asks a question, or gets the rest of an answer that the server may still have.
+  function askAgain(answer) {
+    answer.setAside = false;
+    answer.heard = false;
+    answer.askedAgain = false;
+    answer.visibleFor = 0;
+    const view = renderAssistantMessage(answer.model);
+    setAssistantStatus(view, "Connecting to the local model…");
+    void runAnswer(answer, view);
+  }
+
   function offerRetry(view, answer) {
     clearRetry();
     const button = createElement("button", "secondary-button message-retry", "Try again");
@@ -1032,9 +1152,9 @@
       }
       clearRetry();
       view.article.remove();
-      // Fast and Think may have been switched because of this failure, so the question
-      // goes out as they are set now.
-      const request = { ...answer.request, reasoning: state.reasoning, fast: state.fast };
+      // The choice may have changed because of this failure, so the question goes out
+      // with the one that is chosen now.
+      const request = { ...answer.request, ...MODES[state.mode].request };
       const sameSettings =
         request.reasoning === answer.request.reasoning && request.fast === answer.request.fast;
       // If the server may still have the answer, ask for that one first. When it is
@@ -1043,13 +1163,7 @@
       if (state.answer === answer && !held) {
         releaseAnswer(answer);
       }
-      const next = held ? answer : createAnswer(answer.model, request);
-      next.heard = false;
-      next.askedAgain = false;
-      next.visibleFor = 0;
-      const nextView = renderAssistantMessage(answer.model);
-      setAssistantStatus(nextView, "Connecting to the local model…");
-      void runAnswer(next, nextView);
+      askAgain(held ? answer : createAnswer(answer.model, request));
     });
     state.retryButton = button;
     view.body.append(button);
@@ -1080,7 +1194,7 @@
     state.messages.push({ role: "user", content });
     let boundedRequest;
     try {
-      boundedRequest = buildBoundedRequest(state.messages, model.id, state.reasoning, state.fast);
+      boundedRequest = buildBoundedRequest(state.messages, model.id, state.mode);
     } catch (error) {
       state.messages.pop();
       showNotice(error instanceof Error ? error.message : "The message is too large to send safely.");
@@ -1090,9 +1204,14 @@
     if (state.answer) {
       releaseAnswer(state.answer);
     }
+    forgetPrevious();
     clearRetry();
     renderUserMessage(content);
     elements.promptInput.value = "";
+    if (touchScreen.matches) {
+      // Sent with the keyboard's own key, which leaves the keyboard open over the answer.
+      elements.promptInput.blur();
+    }
     resizePrompt();
     const assistantView = renderAssistantMessage(model);
     setAssistantStatus(
@@ -1163,6 +1282,9 @@
       }
       elements.streamAnnouncement.textContent = "Assistant response complete.";
     } catch (error) {
+      if (answer.setAside) {
+        return;
+      }
       // A lost connection is the one failure after which the server may still have
       // the rest, so the answer stays there for Try again or a reload.
       if (!(error instanceof ConnectionLostError) && state.answer === answer) {
@@ -1194,7 +1316,7 @@
       state.stopRequested = false;
       state.timeoutFired = false;
       setGenerating(false);
-      elements.promptInput.focus();
+      focusPrompt();
     }
   }
 
@@ -1405,8 +1527,7 @@
     answer.request = {
       model: modelId,
       messages: [{ role: "user", content: question }],
-      reasoning: state.reasoning,
-      fast: state.fast,
+      ...MODES[state.mode].request,
     };
     view.modelLabel.textContent = answer.model?.name || modelId;
     state.messages = [{ role: "user", content: question }];
@@ -1421,26 +1542,90 @@
     state.activeController.abort();
   }
 
+  // Starts over with one tap. A stray tap loses nothing: until the next question goes
+  // out, Undo brings everything back, also an answer that was still being written.
   function newConversation() {
-    if (state.activeController) {
+    if (state.messages.length > 0) {
+      forgetPrevious();
+      const controller = state.activeController;
+      state.previous = {
+        messages: state.messages,
+        nodes: [...elements.messages.childNodes],
+        scrollTop: elements.chatScroll.scrollTop,
+        draft: elements.promptInput.value,
+        retryButton: state.retryButton,
+        answer: state.answer,
+        unfinished: controller !== null,
+      };
+      if (controller) {
+        state.answer.setAside = true;
+        controller.abort();
+      }
+      // A reload starts with the new conversation.
+      if (state.answer && storedAnswerId() === state.answer.id) {
+        storeAnswerId("");
+      }
+      state.answer = null;
+      state.retryButton = null;
+      state.messages = [];
+      elements.undoNotice.hidden = false;
+    } else if (state.activeController) {
+      // After a reload, before the page knows what was asked.
       state.stopRequested = true;
       state.activeController.abort();
-    }
-    if (state.answer) {
       releaseAnswer(state.answer);
     }
-    clearRetry();
-    state.messages = [];
     elements.messages.replaceChildren();
     elements.messages.hidden = true;
+    elements.headerNewChat.hidden = true;
     elements.emptyState.hidden = false;
-    elements.streamAnnouncement.textContent = "New conversation ready.";
+    elements.chatScroll.scrollTop = 0;
+    elements.streamAnnouncement.textContent = state.previous
+      ? "New conversation started. Undo is above the message box."
+      : "New conversation ready.";
     elements.promptInput.value = "";
     resizePrompt();
     clearNotice();
     closeSidebar(false);
-    elements.promptInput.focus();
+    focusPrompt();
     updateSendButton();
+  }
+
+  function undoNewConversation() {
+    const previous = state.previous;
+    if (!previous || state.isGenerating) {
+      return;
+    }
+    state.previous = null;
+    elements.undoNotice.hidden = true;
+    state.messages = previous.messages;
+    state.retryButton = previous.retryButton;
+    state.answer = previous.answer;
+    elements.messages.replaceChildren(...previous.nodes);
+    revealMessages();
+    elements.promptInput.value ||= previous.draft;
+    resizePrompt();
+    updateSendButton();
+    moveTo(previous.scrollTop);
+    notePlace();
+    elements.streamAnnouncement.textContent = "The conversation is back.";
+    if (previous.answer) {
+      storeAnswerId(previous.answer.id);
+    }
+    if (previous.unfinished) {
+      // The server kept writing, so the page asks for what it has by now and the rest.
+      elements.messages.lastElementChild.remove();
+      askAgain(previous.answer);
+    }
+    focusPrompt();
+  }
+
+  function forgetPrevious() {
+    if (state.previous?.answer) {
+      releaseAnswer(state.previous.answer);
+    }
+    state.previous = null;
+    elements.undoNotice.hidden = true;
   }
 
   function clearPasswordForm() {
@@ -1618,20 +1803,10 @@
       void sendMessage();
     });
     elements.stopButton.addEventListener("click", stopGeneration);
-    elements.fastToggle.addEventListener("click", () => {
-      state.fast = !state.fast;
-      elements.fastToggle.setAttribute("aria-checked", state.fast ? "true" : "false");
-      elements.fastToggle.classList.toggle("is-on", state.fast);
-      updateModeHint();
-    });
-    elements.reasoningToggle.addEventListener("click", () => {
-      state.reasoning = !state.reasoning;
-      elements.reasoningToggle.setAttribute("aria-checked", state.reasoning ? "true" : "false");
-      elements.reasoningToggle.classList.toggle("is-on", state.reasoning);
-      // The cost is real, so say so rather than letting it feel like a hang.
-      updateModeHint();
-    });
+    elements.modeChoice.addEventListener("change", (event) => chooseMode(event.target.value));
     elements.newChatButton.addEventListener("click", newConversation);
+    elements.headerNewChat.addEventListener("click", newConversation);
+    elements.undoButton.addEventListener("click", undoNewConversation);
     elements.sidebarToggle.addEventListener("click", openSidebar);
     elements.sidebarClose.addEventListener("click", () => closeSidebar(true));
     elements.sidebarScrim.addEventListener("click", () => closeSidebar(true));
@@ -1658,7 +1833,7 @@
         elements.promptInput.value = boundedText(suggestion.dataset.prompt, MAX_PROMPT_CHARS);
         resizePrompt();
         updateSendButton();
-        elements.promptInput.focus();
+        focusPrompt();
       });
     }
 
@@ -1683,6 +1858,18 @@
       }
     });
 
+    elements.chatScroll.addEventListener("scroll", noteScroll, { passive: true });
+    for (const type of ["touchmove", "wheel", "keydown"]) {
+      elements.chatScroll.addEventListener(type, noteReaderMoved, { passive: true });
+    }
+    elements.chatScroll.addEventListener("pointerdown", (event) => {
+      // Only the scroll bar is the area itself. Anything else is inside of it.
+      if (event.target === elements.chatScroll) {
+        noteReaderMoved();
+      }
+    });
+    new ResizeObserver(keepPlace).observe(elements.chatScroll);
+
     window.addEventListener("resize", () => {
       // Turning a phone changes how many lines a draft wraps to.
       resizePrompt();
@@ -1694,6 +1881,7 @@
 
   async function initialize() {
     bindEvents();
+    setMode(storedMode());
     try {
       const authenticated = await loadSession();
       if (!authenticated) {
@@ -1703,7 +1891,7 @@
       elements.appShell.hidden = false;
       // The box has no height to measure until the workspace is on screen.
       resizePrompt();
-      elements.promptInput.focus();
+      focusPrompt();
       await loadModels();
       void pickUpStoredAnswer();
     } catch (error) {

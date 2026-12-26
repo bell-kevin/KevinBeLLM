@@ -169,6 +169,11 @@
             </div>
           </div>
 
+          <button class="header-new-chat" id="headerNewChat" type="button" aria-label="New conversation" hidden>
+            <span class="header-new-chat-icon" aria-hidden="true">+</span>
+            <span class="header-new-chat-word">New</span>
+          </button>
+
           <div class="header-status" aria-label="Connection status">
             <span class="availability-dot"></span>
             <span>Private host</span>
@@ -224,6 +229,10 @@
           <div class="composer-region">
             <p class="visually-hidden" id="streamAnnouncement" aria-live="polite"></p>
             <p class="app-notice" id="appNotice" role="alert" aria-live="assertive" hidden></p>
+            <p class="undo-notice" id="undoNotice" hidden>
+              New conversation started.
+              <button id="undoButton" type="button">Undo</button>
+            </p>
             <form class="composer" id="composerForm">
               <label class="visually-hidden" for="promptInput">Message the assistant</label>
               <textarea
@@ -235,31 +244,16 @@
                 aria-describedby="composerHint"
                 required
               ></textarea>
-              <button
-                class="reasoning-toggle"
-                id="fastToggle"
-                type="button"
-                role="switch"
-                aria-checked="false"
-                aria-label="Fast local mode"
-                title="Fast mode: quicker answers, with every lookup"
-                hidden
-              >
-                <span class="reasoning-toggle-dot" aria-hidden="true"></span>
-                <span class="reasoning-toggle-text">Fast</span>
-              </button>
-              <button
-                class="reasoning-toggle is-on"
-                id="reasoningToggle"
-                type="button"
-                role="switch"
-                aria-checked="true"
-                aria-label="Extended thinking"
-                title="Extended thinking: slower to start, better on hard questions"
-              >
-                <span class="reasoning-toggle-dot" aria-hidden="true"></span>
-                <span class="reasoning-toggle-text">Think</span>
-              </button>
+              <div class="mode-choice" id="modeChoice" role="radiogroup" aria-label="How to answer">
+                <label class="mode-option" title="Answers right away">
+                  <input type="radio" name="mode" value="fast" autocomplete="off">
+                  <span class="mode-option-body">Fast</span>
+                </label>
+                <label class="mode-option" title="Reasons first: slower to start, better on hard questions">
+                  <input type="radio" name="mode" value="think" autocomplete="off" checked>
+                  <span class="mode-option-body">Think</span>
+                </label>
+              </div>
               <button class="send-button" id="sendButton" type="submit" aria-label="Send message" disabled>
                 <span class="send-arrow" aria-hidden="true">↑</span>
               </button>
