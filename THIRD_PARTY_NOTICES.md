@@ -82,6 +82,15 @@ repository, filename, size, and SHA-256 digest used by a real deployment.
 - Open Library is a free catalog run by the Internet Archive.
 - Frankfurter is a free, open-source API that republishes the European Central Bank's
   euro reference rates, which are published for information only.
+- SportScore's free API answers for basketball and soccer scores. Its
+  [terms](https://sportscore.com/developers/terms/) ask for a visible “Powered by SportScore” link
+  wherever its data shows, which the source list of an answer carries. Do not take that
+  line out, and do not republish its data in bulk.
+- NFL scores come from the games table of
+  [nflverse](https://github.com/nflverse/nflverse-data), and college football and
+  baseball scores from the tables of
+  [SportsDataverse](https://github.com/sportsdataverse/sportsdataverse-data). Both are
+  licensed under CC BY 4.0. This app shortens team and game entries and adds the winner.
 - SearXNG queries third-party search engines. Those providers have their own
   service terms and receive the searches routed to them.
 

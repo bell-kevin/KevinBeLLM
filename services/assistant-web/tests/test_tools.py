@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -460,6 +461,12 @@ def test_sums_units_and_dates_send_nothing(monkeypatch, tmp_path) -> None:
         ("convert", {"amount": 10, "from_unit": "miles", "to_unit": "km"}, "16.09344"),
         ("date_time", {"date": "Thanksgiving 2027"}, "Thursday, November 25, 2027"),
         ("date_time", {}, "America/Denver"),
+        (
+            "date_time",
+            {"time": "12:30 AM", "time_zone": "ET", "date": "2027-01-10"},
+            "Sat, Jan 9, 10:30 PM MT",
+        ),
+        ("date_time", {"time": "18:00", "time_zone": "UTC", "date": "2027-07-04"}, "12:00 PM MT"),
     ):
         result = _run_tool(monkeypatch, tmp_path, name, arguments, _no_requests, "America/Denver")
         assert expected in result.content
@@ -510,6 +517,89 @@ def test_the_time_somewhere_else(monkeypatch, tmp_path) -> None:
     assert "say that this is UTC" in data["note"]
 
 
+def test_a_clock_time_in_another_place(monkeypatch, tmp_path) -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        answer = {"resolved_name": "Tokyo, Japan", "timezone": "Asia/Tokyo", "sources": []}
+        return httpx.Response(200, json=answer)
+
+    there = "Sun, Jan 10, 9:00 AM JST is Sat, Jan 9, 5:00 PM MT"
+    here = "Sun, Jan 10, 9:00 AM MT is Mon, Jan 11, 1:00 AM JST"
+    asked = {"place": "Tokyo", "time": "9 AM", "date": "2027-01-10"}
+    for zone, said in (
+        (None, [there, here]),
+        ("Asia/Tokyo", [there, here]),
+        ("MT", [here, there]),
+        ("ET", ["Sun, Jan 10, 9:00 AM ET is Sun, Jan 10, 11:00 PM JST"]),
+    ):
+        given = asked | {"time_zone": zone}
+        result = _run_tool(monkeypatch, tmp_path, "date_time", given, handler, "America/Denver")
+        assert json.loads(result.content)["converted"][: len(said)] == said
+
+
+@pytest.mark.parametrize(
+    ("time_zone", "snippet"),
+    [
+        ("America/Denver", "Kickoff is at 1:30 PM MT (3:30 p.m. ET) on ABC."),
+        ("America/New_York", "Kickoff is at 3:30 p.m. ET on ABC."),
+        (None, "Kickoff is at 3:30 p.m. ET on ABC."),
+    ],
+)
+def test_search_results_give_the_users_own_time(
+    monkeypatch, tmp_path, time_zone: str | None, snippet: str
+) -> None:
+    page = {"title": "Bowls", "url": "https://en.wikipedia.org/wiki/Bowl_game"}
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        listed = page | {"content": "Kickoff is at 3:30 p.m. ET on ABC."}
+        return httpx.Response(200, json={"results": [listed]})
+
+    asked = {"query": "bowl games today"}
+    result = _run_tool(monkeypatch, tmp_path, "web_search", asked, handler, time_zone)
+    assert [item["snippet"] for item in json.loads(result.content)["results"]] == [snippet]
+
+
+def test_scores_come_with_the_users_own_day_and_time(monkeypatch, tmp_path) -> None:
+    now = datetime(2026, 12, 26, 21, 30, tzinfo=UTC)
+    monkeypatch.setattr(ToolRunner, "_today", lambda _self: now.date())
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        payload = {
+            "league": "NBA",
+            "games": [
+                {
+                    "game": "Dallas Mavericks at Utah Jazz",
+                    "status": "final",
+                    "score": "Utah Jazz 110, Dallas Mavericks 102",
+                    "winner": "Utah Jazz",
+                    # The 26th in UTC, and still the 25th in Denver.
+                    "starts_at": "2026-12-26T02:00:00+00:00",
+                },
+                {"game": "B at C", "status": "not started yet", "day": "2026-12-27"},
+                {"game": "D at E", "status": "final", "day": "2026-12-19"},
+            ],
+            "updated_at": "2026-12-26T16:40:00+00:00",
+            "sources": [{"name": "Powered by SportScore", "url": "https://sportscore.com/"}],
+        }
+        return httpx.Response(200, json=payload)
+
+    asked = {"league": "NBA", "day": "last night"}
+    result = _run_tool(monkeypatch, tmp_path, "sports_scores", asked, handler, "America/Denver")
+    assert requests[0].url.path == "/scores"
+    assert dict(requests[0].url.params) == {
+        "league": "nba", "time_zone": "America/Denver", "day": "2026-12-25",
+    }  # fmt: skip
+    data = json.loads(result.content)
+    assert data["games"][0]["start"] == "yesterday, Fri, Dec 25, 7:00 PM MT"
+    assert data["games"][1]["day"] == "tomorrow, Sun, Dec 27"
+    assert data["games"][2]["day"] == "Sat, Dec 19"
+    assert data["source_updated"] == "Sat, Dec 26, 9:40 AM MT"
+    assert data["now"].endswith(" MT")
+    # The provider's terms ask for this line wherever its scores show.
+    assert [source["title"] for source in result.sources] == ["Powered by SportScore"]
+
+
 def test_every_offered_tool_runs_and_shows_what_it_looks_up(monkeypatch, tmp_path) -> None:
     examples = {
         "web_search": ({"query": "colorado"}, "colorado"),
@@ -522,6 +612,7 @@ def test_every_offered_tool_runs_and_shows_what_it_looks_up(monkeypatch, tmp_pat
         "calculate": ({"expression": "1 + 1"}, "1 + 1"),
         "convert": ({"amount": 5, "from_unit": "USD", "to_unit": "EUR"}, "5 USD to EUR"),
         "date_time": ({"place": "Tokyo"}, "Tokyo"),
+        "sports_scores": ({"league": "nba", "team": "Utah Jazz"}, "nba, Utah Jazz"),
         "earthquakes": ({}, None),
         "on_this_day": ({}, None),
         "find_books": ({"title": "Dune", "author": "Frank Herbert"}, "Dune, Frank Herbert"),
@@ -550,6 +641,12 @@ def test_every_offered_tool_runs_and_shows_what_it_looks_up(monkeypatch, tmp_pat
         ("earthquakes", {"minimum_magnitude": True}),
         ("find_books", {"title": "null"}),
         ("date_time", {"add_days": "ten"}),
+        ("date_time", {"time": "7:30 PM"}),
+        ("date_time", {"time": "7:30 PM", "time_zone": "Narnia"}),
+        ("date_time", {"time": "7", "time_zone": "ET"}),
+        ("sports_scores", {}),
+        ("sports_scores", {"league": "nhl"}),
+        ("sports_scores", {"league": "nba", "day": "some day"}),
         ("convert", {"amount": 1, "from_unit": "miles"}),
         ("calculate", {"expression": "x" * 501}),
     ],

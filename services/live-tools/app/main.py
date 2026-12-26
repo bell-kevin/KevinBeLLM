@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import Enum
 from typing import Any, Literal
 
@@ -11,7 +11,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel
 
-from . import huggingface, lookups, weather
+from . import huggingface, lookups, scores, weather
 from .places import find_place
 
 
@@ -50,6 +50,9 @@ class ModelSort(str, Enum):
     newest = "newest"
     downloads = "downloads"
     likes = "likes"
+
+
+SportsLeague = Enum("SportsLeague", {name: name for name in scores.LEAGUES}, type=str)
 
 
 class Source(BaseModel):
@@ -220,6 +223,26 @@ async def get_earthquakes(
         await find_place(client, place, near_time_zone, likely_region) if place else None
     )
     return await lookups.earthquakes(client, found, days, minimum_magnitude, near_time_zone)
+
+
+@app.get(
+    "/scores",
+    operation_id="get_sports_scores",
+    summary="Scores and schedules of a league or a team",
+)
+async def get_scores(
+    league: SportsLeague = Query(...),
+    team: str | None = Query(None, min_length=2, max_length=80),
+    day: date | None = Query(None, description="YYYY-MM-DD in the given time zone"),
+    time_zone: str | None = Query(
+        None,
+        max_length=64,
+        pattern=TIME_ZONE_PATTERN,
+        description="Says where a day begins. It is never sent to a data provider.",
+    ),
+) -> dict[str, Any]:
+    """A league's games of a day, or a team's last results and next games."""
+    return await scores.scores(app.state.http, league.value, team, day, time_zone)
 
 
 @app.get("/books", operation_id="find_books", summary="Find books by title or author")

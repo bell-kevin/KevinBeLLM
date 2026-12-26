@@ -320,7 +320,8 @@ dates, numbers, and sums is less reliable than these tools:
 | `get_weather` | Conditions, forecast, sun times, UV, air quality, US alerts | Open-Meteo, National Weather Service |
 | `calculate` | Exact arithmetic | Nowhere: worked out on this server |
 | `convert` | Units; currencies at the latest reference rate | Units on this server; Frankfurter (European Central Bank) |
-| `date_time` | Weekdays, US holidays, days between dates, time elsewhere | This server; Open-Meteo's place search for a named place |
+| `date_time` | Weekdays, US holidays, days between dates, time elsewhere, a time in another zone | This server; Open-Meteo's place search for a named place |
+| `sports_scores` | Results, games being played, and coming games | SportScore; nflverse and SportsDataverse |
 | `earthquakes` | Recent earthquakes near a place or worldwide | US Geological Survey |
 | `on_this_day` | Historical events on a day | Wikipedia |
 | `find_books` | Who wrote a book, or an author's books | Open Library |
@@ -334,6 +335,25 @@ itself is only a hint, for a name that no nearby town has. A currency conversion
 the two currency codes and not the amount. The calculator and the converter refuse
 notation that people read in two ways, such as `80 + 15%`, and tell the model how to
 write it instead.
+
+Times come out in the user's own zone. The server puts it in front of every time in a page
+or a search result whose zone is known, so the model reads `5:30 PM MT (7:30 p.m. ET)`
+and has no sum to do. That covers a table's column such as "Time (EST)" and a page that
+says "All times Eastern". A time whose zone nobody states stays as it is, and so do
+encyclopedia articles, weather, and the local time of another place.
+
+Scores are read straight from sources that need no key, so they do not depend on the
+search engines:
+
+| Leagues | Source | How recent |
+| --- | --- | --- |
+| NBA, WNBA, college basketball, soccer | [SportScore](https://sportscore.com/) | Games being played included |
+| NFL | [nflverse](https://github.com/nflverse/nflverse-data) | Soon after a game is over |
+| College football, MLB | [SportsDataverse](https://github.com/sportsdataverse/sportsdataverse-data) | About once a day |
+
+Bowl games come without their names, which the model looks up on the web. Hockey is
+missing, because no open source of its results was found. The NHL's, NBA's,
+MLB's, and ESPN's own feeds are left out, since their terms do not allow automated use.
 
 A web page opens only at an address that the user gave or that a lookup returned in the
 same conversation, so the model searches for a page instead of guessing where it is. Up
@@ -436,7 +456,7 @@ per-request fields.
   backend adapter and a Bearer-authenticated Zoo Code compatibility gateway.
 - `services/live-tools/` — small read-only FastAPI tool service: weather, air
   quality, and alerts, Wikipedia and Wiktionary, earthquakes, books, exchange
-  rates, and Hugging Face model discovery. It has no shell, filesystem,
+  rates, sports scores, and Hugging Face model discovery. It has no shell, filesystem,
   model-download, email, or account tools.
 - `scripts/` — server lifecycle helpers: setup, start, status, doctor, stop,
   autostart installation, and container-engine selection.

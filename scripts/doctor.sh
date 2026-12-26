@@ -69,6 +69,7 @@ required = {
     "find_books",
     "find_place",
     "get_exchange_rate",
+    "get_sports_scores",
     "get_weather_forecast",
     "look_up_wikipedia",
     "on_this_day",
