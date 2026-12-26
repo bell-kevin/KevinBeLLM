@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.main import ChatBody, _close_event_queue, _versioned_pages, create_app
+from app.main import ChatBody, _versioned_pages, create_app
 
 
 def _settings(tmp_path) -> Settings:
@@ -36,54 +36,6 @@ def _settings(tmp_path) -> Settings:
         fetch_deadline_seconds=5,
         database_concurrency=2,
     )
-
-
-def test_cancelled_stream_worker_terminates_a_full_live_queue() -> None:
-    async def exercise() -> None:
-        queue: asyncio.Queue[object] = asyncio.Queue(maxsize=2)
-        queue.put_nowait(("delta", {"content": "obsolete one"}))
-        queue.put_nowait(("delta", {"content": "obsolete two"}))
-        started = asyncio.Event()
-
-        async def worker() -> None:
-            try:
-                started.set()
-                await asyncio.Event().wait()
-            finally:
-                await _close_event_queue(queue)
-
-        task = asyncio.create_task(worker())
-        await started.wait()
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-        assert queue.qsize() == 1
-        assert await asyncio.wait_for(queue.get(), timeout=0.1) is None
-
-    asyncio.run(exercise())
-
-
-def test_stream_worker_cancelled_while_waiting_to_terminate_still_closes() -> None:
-    async def exercise() -> None:
-        queue: asyncio.Queue[object] = asyncio.Queue(maxsize=1)
-        queue.put_nowait(("delta", {"content": "obsolete"}))
-        task = asyncio.create_task(_close_event_queue(queue))
-        await asyncio.sleep(0)
-        assert not task.done()
-
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-
-        assert queue.qsize() == 1
-        assert await asyncio.wait_for(queue.get(), timeout=0.1) is None
-
-    asyncio.run(exercise())
 
 
 def test_browser_history_accepts_only_bounded_assistant_reasoning() -> None:

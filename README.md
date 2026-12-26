@@ -312,6 +312,16 @@ history is retained only in the signed-in browser's memory; a bounded history is
 sent with each chat request, and the app does not persist transcripts in its
 database.
 
+An answer keeps going when the browser loses its connection, such as when a phone
+locks or changes networks. The page reconnects by itself and gets the rest, or the
+finished answer, also after a reload. For that the server holds the last question
+and its answer in memory, never on disk, and only for the session that asked. The
+page has the server drop it once it has the whole answer. Otherwise a running
+answer that no page reads stops after 10 minutes, or after 2 if another chat needs
+the model, and a finished one is dropped after 30 minutes. Stop, New conversation,
+signing out, and changing the password end it at once. The browser stores only the
+answer's random id.
+
 Finished answers render as Markdown in the browser. The model may cite a tool's
 public URL inline when it relies on that source; the app does not mechanically
 append a `Sources` list to the answer. Retrieved links also appear in a separate

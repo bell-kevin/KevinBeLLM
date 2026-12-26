@@ -34,6 +34,7 @@ from hypothesis import HealthCheck, settings
 from schemathesis.checks import not_a_server_error
 from schemathesis.specs.openapi.checks import ignored_auth
 
+from app.answers import Answer
 from app.config import Settings
 from app.database import Database
 from app.main import create_app
@@ -54,6 +55,7 @@ SESSION_TOKEN = "s" * 43
 # Assembled here so the public-tree check never sees a complete credential.
 API_TOKEN = API_TOKEN_PREFIX + "t" * 43
 API_TOKEN_ID = 1
+ANSWER_ID = "a" * 32
 
 # Argon2 is slow on purpose. The cheapest setting keeps thousands of sign-ins quick.
 CHEAP_HASHER = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
@@ -194,6 +196,7 @@ _COMPLETION_BODY: dict[str, Any] = {
 
 _PARAMETERS: dict[str, Any] = {
     "token_id": {"anyOf": [{"const": API_TOKEN_ID}, {"type": "integer"}]},
+    "answer_id": {"anyOf": [{"const": ANSWER_ID}, {"type": "string", "minLength": 1}]},
     # A real page, any name up to the length Linux allows, and control characters.
     "asset_path": {
         "anyOf": [
@@ -333,6 +336,14 @@ def _reset_account() -> None:
             " SELECT ?, ?, id, 'Test token', ?, ? FROM users",
             (API_TOKEN_ID, session_digest(API_TOKEN), now, now + 3600),
         )
+    asyncio.run(_leave_a_finished_answer())
+
+
+async def _leave_a_finished_answer() -> None:
+    answer = Answer(1, model=MODEL, question="Test question")
+    application.state.answers.add(session_digest(SESSION_TOKEN), ANSWER_ID, answer)
+    await answer.emit("done", {"model": MODEL, "sources": [], "content": "Test answer"})
+    answer.finish()
 
 
 def _credentials(case) -> dict[str, str]:

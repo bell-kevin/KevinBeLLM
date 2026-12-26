@@ -5,13 +5,14 @@ import asyncio
 import hashlib
 import json
 import re
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any, AsyncIterator, Awaitable, Callable, Literal
 from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
+from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import (
     FileResponse,
@@ -23,6 +24,7 @@ from fastapi.responses import (
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .answers import Answer, AnswerStore
 from .assistant import (
     DEFAULT_REASONING,
     AssistantError,
@@ -48,6 +50,7 @@ from .security import (
     csrf_token,
     hash_password,
     normalize_email,
+    session_digest,
     valid_session_token,
     verify_password,
 )
@@ -55,36 +58,9 @@ from .security import (
 
 MAX_REQUEST_BYTES = 128 * 1024
 UPSTREAM_CLOSE_TIMEOUT_SECONDS = 5
-
-
-async def _close_event_queue(queue: asyncio.Queue[Any]) -> None:
-    """Terminate an SSE queue without making cancellation wait on its consumer."""
-    def replace_buffer_with_terminator() -> None:
-        # Cancellation can mean either a disconnected client (no consumer) or
-        # application-initiated session/token revocation (a live consumer). In
-        # both cases discard now-obsolete buffered deltas and leave an immediate
-        # terminator. Awaiting space would deadlock the disconnected case, while
-        # omitting the terminator makes the still-connected case heartbeat forever.
-        while True:
-            try:
-                queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-        queue.put_nowait(None)
-
-    current_task = asyncio.current_task()
-    if current_task is not None and current_task.cancelling():
-        replace_buffer_with_terminator()
-        return
-    # A normal producer must not drop its terminator merely because a slow
-    # connected client has filled the bounded queue.
-    try:
-        await queue.put(None)
-    except asyncio.CancelledError:
-        # Cancellation may arrive after the normal path has already blocked on
-        # a full queue, so re-checking only at function entry is insufficient.
-        replace_buffer_with_terminator()
-        raise
+# The page picks a random id for each answer, so it can ask for that answer again even if
+# the connection drops before the server's first word.
+ANSWER_ID_PATTERN = "^[0-9a-f]{32}$"
 
 
 class OpenAIHTTPException(Exception):
@@ -394,6 +370,9 @@ class ChatBody(BaseModel):
     # Fast mode is local-model-only: omitting live tools removes llama.cpp's
     # tool grammar and lets it keep sampling on the GPUs.
     fast: bool = False
+    # Without an id the answer stops with the connection, as it does for a page that was
+    # loaded before ids existed.
+    answer_id: str | None = Field(default=None, pattern=ANSWER_ID_PATTERN)
 
     @model_validator(mode="after")
     def validate_history(self) -> "ChatBody":
@@ -479,10 +458,6 @@ def _delete_session_cookie(response: Response, settings: Settings) -> None:
     )
 
 
-def _sse(event: str, payload: dict[str, Any]) -> str:
-    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False, separators=(',', ':'))}\n\n"
-
-
 def _safe_static_file(path: Path, static_dir: Path) -> Path | None:
     try:
         resolved = path.resolve()
@@ -545,7 +520,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api_body_slots = asyncio.Semaphore(
         max(1, configured.chat_concurrency + configured.chat_pending)
     )
-
+    answers = AnswerStore()
     pages = _versioned_pages(STATIC_DIR)
 
     @asynccontextmanager
@@ -568,6 +543,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            await answers.close()
             await application.state.http.aclose()
 
     application = FastAPI(
@@ -581,6 +557,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = configured
     application.state.api_body_slots = api_body_slots
+    application.state.answers = answers
     application.add_middleware(
         RequestBodyLimitMiddleware,
         maximum=MAX_REQUEST_BYTES,
@@ -889,6 +866,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request.app.state.active_chats.get(request.state.user.id, ())
         ):
             task.cancel()
+        answers.stop_user(request.state.user.id)
         response = Response(status_code=204)
         _delete_session_cookie(response, configured)
         return response
@@ -916,6 +894,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await database.change_password(user.id, password_hash)
         for task in tuple(request.app.state.active_chats.get(user.id, ())):
             task.cancel()
+        answers.stop_user(user.id)
         response = Response(status_code=204)
         _delete_session_cookie(response, configured)
         return response
@@ -934,6 +913,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except AssistantError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
+    def answer_response(
+        request: Request, answer: Answer, *, from_start: bool
+    ) -> StreamingResponse:
+        request_id = _request_id(request)
+        answer.attach()
+
+        async def leave() -> None:
+            answer.detach()
+
+        return ManagedStreamingResponse(
+            answer.read(from_start=from_start, heartbeat=request_id),
+            cleanup=leave,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-store",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+                "X-Request-ID": request_id,
+            },
+        )
+
     @application.post("/api/chat")
     async def chat(
         request: Request,
@@ -949,18 +949,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 headers={"Retry-After": str(rate.retry_after)},
             )
         request_id = _request_id(request)
+        session_token = request.state.session_token
+        session = session_digest(session_token)
+        answer_id = body.answer_id or uuid4().hex
+        # A page that never heard back sends its question again. If the first one did
+        # arrive, that is the same answer and not a second one.
+        existing = answers.get(session, answer_id)
+        if existing is not None:
+            return answer_response(request, existing, from_start=True)
+        await answers.make_room(session)
         # Admission includes both executing and queued work, so streams cannot build
         # an unbounded waiter list behind the expensive local-model semaphore.
         # locked() is public API and true exactly when acquire() would block, and
         # the event loop cannot be interrupted between this check and acquire(),
         # making it a non-blocking bounded admission operation.
-        if request.app.state.chat_admission.locked():
+        admission = request.app.state.chat_admission
+        if admission.locked():
             raise HTTPException(
                 status_code=503,
                 detail="The local model queue is full; try again shortly",
                 headers={"Retry-After": "10"},
             )
-        await request.app.state.chat_admission.acquire()
+        await admission.acquire()
         try:
             available = await installed_models(request.app.state.http, configured)
             installed_ids = {item["id"] for item in available["models"]}
@@ -969,17 +979,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     status_code=400, detail="The selected model is not installed"
                 )
         except BaseException as exc:
-            request.app.state.chat_admission.release()
+            admission.release()
             if isinstance(exc, AssistantError):
                 raise HTTPException(status_code=502, detail=str(exc)) from exc
             raise
-        session_token = request.state.session_token
-        # A single bounded answer fits without letting a disconnected client
-        # strand the worker while it emits its sentinel.
-        queue: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue(maxsize=512)
+        existing = answers.get(session, answer_id)
+        if existing is not None:
+            admission.release()
+            return answer_response(request, existing, from_start=True)
 
-        async def emit(event: str, payload: dict[str, Any]) -> None:
-            await queue.put((event, payload))
+        answer = Answer(
+            user.id,
+            model=body.model,
+            question=body.messages[-1].content,
+            resumable=body.answer_id is not None,
+        )
+        emit = answer.emit
 
         async def worker() -> None:
             try:
@@ -1028,8 +1043,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "done",
                     {"model": body.model, "sources": sources, "content": content},
                 )
-            except asyncio.CancelledError:
-                raise
             except AssistantError as exc:
                 await emit("error", {"message": str(exc), "request_id": request_id})
             except TimeoutError:
@@ -1042,44 +1055,44 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     "error",
                     {"message": "The chat request failed safely", "request_id": request_id},
                 )
-            finally:
-                request.app.state.chat_admission.release()
-                await _close_event_queue(queue)
 
-        async def event_stream() -> AsyncIterator[str]:
-            task = asyncio.create_task(worker())
-            active = request.app.state.active_chats.setdefault(user.id, set())
-            active.add(task)
-            try:
-                while True:
-                    try:
-                        item = await asyncio.wait_for(queue.get(), timeout=12.0)
-                    except TimeoutError:
-                        yield f": heartbeat {request_id}\n\n"
-                        continue
-                    if item is None:
-                        break
-                    event, payload = item
-                    yield _sse(event, payload)
-            finally:
-                if not task.done():
-                    task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
-                active.discard(task)
-                if not active:
-                    request.app.state.active_chats.pop(user.id, None)
+        active_chats = request.app.state.active_chats
+        active = active_chats.setdefault(user.id, set())
 
-        return StreamingResponse(
-            event_stream(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-store",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-                "X-Request-ID": request_id,
-            },
-        )
+        def ended() -> None:
+            admission.release()
+            active.discard(task)
+            if not active and active_chats.get(user.id) is active:
+                del active_chats[user.id]
+
+        # The work belongs to the answer, not to this connection: a phone that locks or
+        # changes networks drops the connection, and its page comes back for the rest.
+        answers.add(session, answer_id, answer)
+        task = answer.run(worker(), ended)
+        active.add(task)
+        return answer_response(request, answer, from_start=False)
+
+    @application.get("/api/chat/{answer_id}")
+    async def resume_chat(
+        request: Request,
+        answer_id: Annotated[str, PathParameter(pattern=ANSWER_ID_PATTERN)],
+        _user: Annotated[User, Depends(require_user)],
+    ) -> StreamingResponse:
+        answer = answers.get(session_digest(request.state.session_token), answer_id)
+        if answer is None:
+            raise HTTPException(status_code=404, detail="That answer is no longer here")
+        return answer_response(request, answer, from_start=True)
+
+    @application.delete("/api/chat/{answer_id}", status_code=204)
+    async def stop_chat(
+        request: Request,
+        answer_id: Annotated[str, PathParameter(pattern=ANSWER_ID_PATTERN)],
+        _csrf: Annotated[None, Depends(require_csrf)],
+    ) -> Response:
+        # Also how the page says it has the whole answer. An unknown id is not an error:
+        # the answer may have run out of time first.
+        answers.release(session_digest(request.state.session_token), answer_id)
+        return Response(status_code=204)
 
     @application.get("/v1/models")
     async def openai_models(
@@ -1144,6 +1157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 code="rate_limit_exceeded",
                 headers={"Retry-After": str(rate.retry_after)},
             )
+        await answers.make_room()
         if request.app.state.chat_admission.locked():
             raise OpenAIHTTPException(
                 503,

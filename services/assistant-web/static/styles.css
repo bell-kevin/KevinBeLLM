@@ -1647,6 +1647,11 @@ h6.md-heading {
   line-height: 1.5;
 }
 
+.message-retry {
+  min-height: 40px;
+  margin-top: 10px;
+}
+
 .message-stopped-note {
   margin: 9px 0 0;
   color: var(--faint);
