@@ -64,7 +64,17 @@ operation_ids = {
     for operation in path.values()
     if isinstance(operation, dict) and "operationId" in operation
 }
-required = {"get_weather_forecast", "search_huggingface_models"}
+required = {
+    "define_word",
+    "find_books",
+    "find_place",
+    "get_exchange_rate",
+    "get_weather_forecast",
+    "look_up_wikipedia",
+    "on_this_day",
+    "recent_earthquakes",
+    "search_huggingface_models",
+}
 missing = required - operation_ids
 if missing:
     raise SystemExit(f"FAIL  missing OpenAPI operations: {sorted(missing)}")

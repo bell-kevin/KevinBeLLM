@@ -287,11 +287,14 @@ at the model's time to first token instead of after the whole generation. The
 terminating message carries the authoritative answer, so the live preview can
 never diverge from the stored reply.
 
-The opt-in `Fast` toggle disables live tools for that request and keeps sampling
-on the GPUs. On the former IQ4_XS configuration, a fixed-seed 256-token probe
-improved from 23.13 to 34.24 tokens/s (48%) with identical output. Leave it off
-when an answer needs current web, news, weather, or model data; tool schemas
-require a grammar, which llama.cpp currently samples on the CPU.
+The opt-in `Fast` toggle keeps sampling on the GPUs, and every lookup still works.
+Tool schemas require a grammar, which llama.cpp currently samples on the CPU, so a
+Fast request carries none. The app describes the tools in the prompt instead, in the
+wording of the model's own chat template, and reads the calls from the model's text
+(`services/assistant-web/app/tool_text.py`). On the former IQ4_XS configuration, a
+fixed-seed 256-token probe without a schema improved from 23.13 to 34.24 tokens/s
+(48%) with identical output. With Fast off, llama.cpp's grammar guarantees that a call
+is well formed. In both modes tool markup is kept out of the streamed answer.
 
 The Zoo Code gateway defaults omitted reasoning effort to Qwen's deepest
 official `xhigh` tier, preserves assistant reasoning across agent turns, and
@@ -301,16 +304,42 @@ active tool or JSON grammar, including requests that explicitly set
 sampling path. Zoo's `high` and `max` names map to `xhigh`; an explicit `none`
 selects non-thinking mode.
 
-With Fast off, the bounded tool loop can search the web and news, fetch a public
-page, get current weather, and discover Hugging Face models. Its deployed limits
-are 20 calls over 12 rounds (`MAX_TOOL_CALLS`, `MAX_TOOL_ROUNDS`), set above the
-6-11 calls measured on representative research questions so a harder one is not
-cut off mid-investigation; a question that finishes sooner pays nothing for the
-headroom. Tool use sends queries or URLs to public upstream
-services, then feeds their returned data into local inference. Conversation
-history is retained only in the signed-in browser's memory; a bounded history is
-sent with each chat request, and the app does not persist transcripts in its
-database.
+The model is told to look facts up before it answers, because its memory for names,
+dates, numbers, and sums is less reliable than these tools:
+
+| Tool | What it answers | Where it asks |
+| --- | --- | --- |
+| `web_search`, `news_search`, `fetch_web_page` | Current pages and reporting | SearXNG, and the page itself |
+| `wikipedia` | An article's introduction, or one of its sections | Wikipedia |
+| `define_word` | What a word means | Wiktionary |
+| `get_weather` | Conditions, forecast, sun times, UV, air quality, US alerts | Open-Meteo, National Weather Service |
+| `calculate` | Exact arithmetic | Nowhere: worked out on this server |
+| `convert` | Units; currencies at the latest reference rate | Units on this server; Frankfurter (European Central Bank) |
+| `date_time` | Weekdays, US holidays, days between dates, time elsewhere | This server; Open-Meteo's place search for a named place |
+| `earthquakes` | Recent earthquakes near a place or worldwide | US Geological Survey |
+| `on_this_day` | Historical events on a day | Wikipedia |
+| `find_books` | Who wrote a book, or an author's books | Open Library |
+| `search_huggingface_models` | Open AI models that are trending or most used now, with release dates | Hugging Face Hub |
+
+The browser sends its time zone with each question. The server uses it for "today" and
+to tell same-named towns apart (Aurora is in Colorado for a device on Mountain Time and
+in Illinois for one on Central Time), and never passes it to a provider. A currency
+conversion sends the two currency codes and not the amount. The calculator and the
+converter refuse notation that people read in two ways, such as `80 + 15%`, and tell the
+model how to write it instead.
+
+A web page opens only at an address that the user gave or that a lookup returned in the
+same conversation, so the model searches for a page instead of guessing where it is. The
+chat template's own markup is taken out of every result before the model reads it.
+
+The bounded tool loop's deployed limits are 20 calls over 12 rounds
+(`MAX_TOOL_CALLS`, `MAX_TOOL_ROUNDS`), set above the 6-11 calls measured on
+representative research questions so a harder one is not cut off mid-investigation;
+a question that finishes sooner pays nothing for the headroom. Tool use sends
+queries or URLs to public upstream services, then feeds their returned data into
+local inference. Conversation history is retained only in the signed-in browser's
+memory; a bounded history is sent with each chat request, and the app does not
+persist transcripts in its database.
 
 An answer keeps going when the browser loses its connection, such as when a phone
 locks or changes networks. The page reconnects by itself and gets the rest, or the
@@ -322,7 +351,8 @@ the model, and a finished one is dropped after 30 minutes. Stop, New conversatio
 signing out, and changing the password end it at once. The browser stores only the
 answer's random id.
 
-Finished answers render as Markdown in the browser. The model may cite a tool's
+While the model looks something up, the page says "Looking it up…" and nothing about the
+tools. Finished answers render as Markdown in the browser. The model may cite a tool's
 public URL inline when it relies on that source; the app does not mechanically
 append a `Sources` list to the answer. Retrieved links also appear in a separate
 citation card. The renderer is a deferred script that degrades safely: if it
@@ -386,9 +416,10 @@ per-request fields.
 
 - `services/assistant-web/` — authenticated FastAPI assistant with a llama.cpp
   backend adapter and a Bearer-authenticated Zoo Code compatibility gateway.
-- `services/live-tools/` — small read-only FastAPI tool service: Open-Meteo
-  weather and forecast, and Hugging Face model discovery. It has no shell,
-  filesystem, model-download, email, or account tools.
+- `services/live-tools/` — small read-only FastAPI tool service: weather, air
+  quality, and alerts, Wikipedia and Wiktionary, earthquakes, books, exchange
+  rates, and Hugging Face model discovery. It has no shell, filesystem,
+  model-download, email, or account tools.
 - `scripts/` — server lifecycle helpers: setup, start, status, doctor, stop,
   autostart installation, and container-engine selection.
 - `scripts/cluster/` — Ubuntu preparation, SSH hardening, pinned builds, model
@@ -420,6 +451,8 @@ dependencies with `--require-hashes` and then runs:
   gets past the sign-in. It calls the app in memory with a temporary database and a
   stand-in model, blocks network connections, and sends the same requests every run.
   The app still publishes no OpenAPI description;
+- `pytest` for the live-data service, against recorded shapes of its providers' answers,
+  so no test depends on a website being up;
 - `node --check` for the browser scripts and `node --test` for the Markdown
   renderer;
 - `bash -n` over every tracked shell script, and a PowerShell parse check over
@@ -440,6 +473,7 @@ locked Python test dependencies, then run:
 ```bash
 python -m pip install --require-hashes -r services/assistant-web/requirements-dev.lock
 (cd services/assistant-web && python -m pytest -q)
+(cd services/live-tools && python -m pytest -q)
 git ls-files -z '*.sh' | xargs -0 -n1 bash -n
 node --check services/assistant-web/static/app.js
 node --check services/assistant-web/static/login.js

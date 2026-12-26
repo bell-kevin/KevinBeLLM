@@ -10,6 +10,8 @@
   const MAX_REQUEST_CHARS = 48_000;
   const MAX_REQUEST_BYTES = 120 * 1024;
   const MAX_STORED_MESSAGES = 64;
+  const MAX_LINKS = 60;
+  const MAX_LINKS_CHARS = 8_000;
   const MAX_JSON_BYTES = 256 * 1024;
   const MAX_SSE_BYTES = 5 * 1024 * 1024;
   const MAX_SSE_LINE_CHARS = 256 * 1024;
@@ -108,6 +110,17 @@
     reasoning: true,
   };
 
+  // The server needs it for "today" and to tell same-named towns apart. The pattern is
+  // the server's own, so an unusual browser value is left out instead of refused.
+  function deviceTimeZone() {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return /^[A-Za-z0-9_+\-/]{1,64}$/.test(zone || "") ? zone : "";
+    } catch {
+      return "";
+    }
+  }
+
   function setComposerHint(text) {
     elements.composerNote.textContent = text;
     elements.composerNote.hidden = !text;
@@ -116,7 +129,7 @@
   function updateModeHint() {
     const notes = [];
     if (state.fast) {
-      notes.push("Fast mode on: live tools are off and output stays on the faster GPU sampling path.");
+      notes.push("Fast mode on: quicker answers, and lookups still work.");
     }
     if (state.reasoning) {
       notes.push("Extended thinking on: the model reasons first, so the answer starts later.");
@@ -553,27 +566,13 @@
     scrollConversation();
   }
 
-  function addToolActivity(view, payload) {
-    const name = boundedText(payload.name, 120).trim() || "live tool";
-    const query = boundedText(payload.query, 500).trim();
-    const item = createElement("div", "activity-item");
-    const icon = createElement("span", "activity-icon", "◇");
-    icon.setAttribute("aria-hidden", "true");
-    const description = query ? `Using ${name} — ${query}` : `Using ${name}`;
-    item.append(icon, createElement("span", "", description));
-    if (view.statusItem) {
-      view.activityList.insertBefore(item, view.statusItem);
-    } else {
-      view.activityList.append(item);
-    }
-    scrollConversation();
+  function clearAssistantStatus(view) {
+    view.statusItem?.remove();
+    view.statusItem = null;
   }
 
   function finishAssistantActivity(view) {
-    if (view.statusItem) {
-      view.statusItem.remove();
-      view.statusItem = null;
-    }
+    clearAssistantStatus(view);
     if (!view.activityList.hasChildNodes()) {
       view.activityList.remove();
     }
@@ -652,6 +651,25 @@
     view.body.append(block);
   }
 
+  // The server opens only pages that the user named or that a lookup returned. It keeps
+  // no conversation, and the request leaves old messages out, so their addresses go along.
+  function conversationLinks(messages) {
+    const links = new Set();
+    let room = MAX_LINKS_CHARS;
+    for (const message of messages.slice().reverse()) {
+      const found = message.role === "user"
+        ? message.content.split(/\s+/).filter((word) => /[^\s.]\.\p{L}{2}/u.test(word))
+        : message.links || [];
+      for (const link of found) {
+        if (links.size < MAX_LINKS && link.length <= Math.min(room, 2_048) && !links.has(link)) {
+          links.add(link);
+          room -= link.length;
+        }
+      }
+    }
+    return [...links];
+  }
+
   function buildBoundedRequest(allMessages, modelId, reasoning, fast) {
     const selected = [];
     let charCount = 0;
@@ -702,6 +720,14 @@
     }
 
     const request = { model: modelId, messages: selected, reasoning: !!reasoning, fast: !!fast };
+    const timeZone = deviceTimeZone();
+    if (timeZone) {
+      request.time_zone = timeZone;
+    }
+    const links = conversationLinks(allMessages);
+    if (links.length > 0) {
+      request.links = links;
+    }
     const byteLength = () => new TextEncoder().encode(JSON.stringify(request)).byteLength;
     while (byteLength() > MAX_REQUEST_BYTES && selected.length > 1) {
       selected.shift();
@@ -831,14 +857,10 @@
   function restoreAnswer(view, payload) {
     // Everything the server has so far, in one piece. The parts this page already
     // showed are replaced in place, so an open Thinking box stays open.
-    view.activityList.replaceChildren();
-    view.statusItem = null;
-    for (const tool of Array.isArray(payload.tools) ? payload.tools.slice(0, 100) : []) {
-      if (tool && typeof tool === "object") {
-        addToolActivity(view, tool);
-      }
+    clearAssistantStatus(view);
+    if (!payload.content) {
+      setAssistantStatus(view, payload.status);
     }
-    setAssistantStatus(view, payload.status);
     if (view.reasoningText) {
       view.reasoningText.data = "";
     }
@@ -863,14 +885,13 @@
       case "status":
         setAssistantStatus(view, payload.message);
         break;
-      case "tool":
-        addToolActivity(view, payload);
-        break;
       case "delta": {
         const content = typeof payload.content === "string" ? payload.content : "";
         if (view.content.length + content.length > MAX_RESPONSE_CHARS) {
           throw new Error("The model response exceeded the safe display limit.");
         }
+        // The status is about the wait, which ends with the first words.
+        clearAssistantStatus(view);
         view.content += content;
         view.textNode.appendData(content);
         scrollConversation();
@@ -915,6 +936,9 @@
           view.modelLabel.textContent = matchingModel?.name || boundedText(payload.model, 300);
         }
         renderSources(view, payload.sources);
+        view.links = (Array.isArray(payload.sources) ? payload.sources : [])
+          .map((source) => source?.url)
+          .filter((url) => typeof url === "string");
         break;
       case "error":
         throw new StreamEventError(boundedText(payload.message, 700) || "The model service reported an error.");
@@ -1008,10 +1032,18 @@
       }
       clearRetry();
       view.article.remove();
+      // Fast and Think may have been switched because of this failure, so the question
+      // goes out as they are set now.
+      const request = { ...answer.request, reasoning: state.reasoning, fast: state.fast };
+      const sameSettings =
+        request.reasoning === answer.request.reasoning && request.fast === answer.request.fast;
       // If the server may still have the answer, ask for that one first. When it is
       // gone, or failed, the same question goes out again.
-      const held = state.answer === answer;
-      const next = held ? answer : createAnswer(answer.model, answer.request);
+      const held = state.answer === answer && sameSettings;
+      if (state.answer === answer && !held) {
+        releaseAnswer(answer);
+      }
+      const next = held ? answer : createAnswer(answer.model, request);
       next.heard = false;
       next.askedAgain = false;
       next.visibleFor = 0;
@@ -1116,7 +1148,11 @@
         throw new Error("The model completed without returning any text.");
       }
 
-      const assistantMessage = { role: "assistant", content: assistantView.content };
+      const assistantMessage = {
+        role: "assistant",
+        content: assistantView.content,
+        links: assistantView.links || [],
+      };
       const reasoningContent = assistantView.reasoningText?.data || "";
       if (reasoningContent) {
         assistantMessage.reasoning_content = reasoningContent.slice(-MAX_REQUEST_MESSAGE_CHARS);

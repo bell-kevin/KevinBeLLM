@@ -88,7 +88,10 @@ boot files. Keep recovery material offline.
 
 Treat model output and fetched pages as untrusted. The included internet tools
 are read-only and have no shell, filesystem-write, email, credential, or model
-installation capability. The custom UI has no plug-in loader, shell tool, code
+installation capability. The assistant opens a web page only when the user gave its
+address or a lookup returned it in the same conversation, and the chat template's own
+markup is taken out of everything a lookup returns. A page can still say something
+untrue, so check what matters at its source. The custom UI has no plug-in loader, shell tool, code
 interpreter, or remote model installer. Review any future server-side tool
 before adding it because tools can cross that boundary.
 

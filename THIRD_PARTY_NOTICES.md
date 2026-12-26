@@ -72,6 +72,16 @@ repository, filename, size, and SHA-256 digest used by a real deployment.
   with usage terms and limits.
   Weather responses include upstream links; deployments should visibly retain
   “Weather data by Open-Meteo.com.” See <https://open-meteo.com/en/terms>.
+  Its air quality data comes from the Copernicus Atmosphere Monitoring Service (CAMS).
+- Wikipedia and Wiktionary text is licensed under CC BY-SA 4.0. Answers link to the
+  article. Requests identify this application, as the
+  [Wikimedia user-agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+  requires.
+- National Weather Service alerts and US Geological Survey earthquake data are works of
+  the US government in the public domain.
+- Open Library is a free catalog run by the Internet Archive.
+- Frankfurter is a free, open-source API that republishes the European Central Bank's
+  euro reference rates, which are published for information only.
 - SearXNG queries third-party search engines. Those providers have their own
   service terms and receive the searches routed to them.
 

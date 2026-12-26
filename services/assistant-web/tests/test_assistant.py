@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import replace
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -12,12 +15,14 @@ from app.assistant import (
     FINAL_ANSWER_INSTRUCTION,
     MAX_TOOL_CALLS,
     _final_answer_turns,
-    _strip_tool_syntax,
+    _system_prompt,
     installed_models,
     run_chat,
 )
 from app.config import Settings
-from app.tools import ToolExecution
+from app.dates import spoken_date
+from app.tool_text import strip_tool_syntax
+from app.tools import ToolExecution, tool_definitions
 
 
 def _settings(tmp_path) -> Settings:
@@ -236,7 +241,7 @@ def test_llamacpp_chat_completion_is_normalized(tmp_path) -> None:
     assert "think" not in requests[0]
 
 
-def test_fast_mode_omits_tools_and_enables_backend_sampling(tmp_path) -> None:
+def test_fast_mode_describes_the_tools_in_the_prompt_and_samples_on_the_gpu(tmp_path) -> None:
     settings = _settings(tmp_path)
     requests: list[dict] = []
 
@@ -259,14 +264,121 @@ def test_fast_mode_omits_tools_and_enables_backend_sampling(tmp_path) -> None:
                 "test-model",
                 [{"role": "user", "content": "answer locally"}],
                 lambda _event, _payload: asyncio.sleep(0),
-                tools_enabled=False,
+                fast=True,
             )
 
     assert asyncio.run(run()) == ("Fast answer", [])
     assert len(requests) == 1
     assert requests[0]["backend_sampling"] is True
+    # A schema in the request would bring back the grammar that is sampled on the CPU.
     assert "tools" not in requests[0]
     assert "tool_choice" not in requests[0]
+    system = requests[0]["messages"][0]["content"]
+    for tool in tool_definitions():
+        assert f'"name": "{tool["function"]["name"]}"' in system
+
+
+def _chunks(text: str, size: int = 7) -> bytes:
+    pieces = [text[start : start + size] for start in range(0, len(text), size)]
+    lines = [
+        "data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": piece}}]}) + "\n\n"
+        for piece in pieces
+    ]
+    return ("".join(lines) + "data: [DONE]\n\n").encode()
+
+
+def _fast_chat(monkeypatch, tmp_path, replies: list[str]):
+    """Run one Fast question against a model that sends these replies in order."""
+    requests: list[dict] = []
+    events: list[tuple[str, dict]] = []
+    ran: list[tuple[str, dict]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            content=_chunks(replies[len(requests) - 1]),
+        )
+
+    async def fake_tool_run(_self, name, arguments):
+        ran.append((name, arguments))
+        return ToolExecution(
+            '{"results":["Boxing Day football"]}',
+            ({"title": "News", "url": "https://news.example/today"},),
+        )
+
+    async def record(event: str, payload: dict) -> None:
+        events.append((event, payload))
+
+    monkeypatch.setattr("app.assistant.ToolRunner.run", fake_tool_run)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await run_chat(
+                client,
+                _settings(tmp_path),
+                "test-model",
+                [{"role": "user", "content": "What changed in the news today?"}],
+                record,
+                fast=True,
+            )
+
+    return asyncio.run(run()), requests, events, ran
+
+
+def test_fast_mode_runs_a_call_the_model_wrote_as_text(monkeypatch, tmp_path) -> None:
+    """Fast used to show this markup to the reader and then report an empty answer."""
+    call = (
+        "<tool_call>\n<function=news_search>\n<parameter=query>\n"
+        "top news headlines today December 26 2026\n</parameter>\n</function>\n</tool_call>"
+    )
+    (content, sources), requests, events, ran = _fast_chat(
+        monkeypatch, tmp_path, [call, "Mostly football today."]
+    )
+    assert content == "Mostly football today."
+    assert sources == [{"title": "News", "url": "https://news.example/today"}]
+    assert ran == [("news_search", {"query": "top news headlines today December 26 2026"})]
+    assert ("tool", {"name": "news_search", "query": ran[0][1]["query"]}) in events
+    # What the reader sees of it is one plain line, without the tool or its words.
+    assert [payload["message"] for name, payload in events if name == "status"] == [
+        "Asking the local model…",
+        "Looking it up…",
+    ]
+    streamed = "".join(payload["content"] for name, payload in events if name == "delta")
+    assert streamed == "Mostly football today."
+    # The next round has the call and its result, and still no schema.
+    assert [message["role"] for message in requests[1]["messages"]][-2:] == ["assistant", "tool"]
+    assert requests[1]["messages"][-2]["content"] == ""
+    assert all("tools" not in body and body["backend_sampling"] for body in requests)
+
+
+def test_an_unreadable_call_still_ends_in_an_answer(monkeypatch, tmp_path) -> None:
+    (content, _sources), requests, events, ran = _fast_chat(
+        monkeypatch, tmp_path, ["<tool_call>\nnews please\n</tool_call>", "Here is what I know."]
+    )
+    assert content == "Here is what I know."
+    assert ran == []
+    assert requests[1]["messages"][-1]["content"] == FINAL_ANSWER_INSTRUCTION
+    assert "<tools>" not in requests[1]["messages"][0]["content"]
+    assert not any("tool_call" in str(payload) for name, payload in events if name == "delta")
+
+
+def test_the_prompt_uses_the_date_where_the_user_is() -> None:
+    local = datetime.now(ZoneInfo("Pacific/Kiritimati")).date()
+    prompt = _system_prompt(None, "Pacific/Kiritimati")
+    assert f"Today is {spoken_date(local)} for the user" in prompt
+    assert "Pacific/Kiritimati" in prompt
+    # A clock would change the prompt, and lose its cached prefix, every minute.
+    assert not re.search(r"\d:\d\d", prompt.split("\n", 3)[1])
+    for unknown in (None, "Not/AZone", "../../etc/passwd"):
+        assert "Today in UTC is" in _system_prompt(None, unknown)
+
+
+def test_the_prompt_names_only_tools_that_exist() -> None:
+    offered = {tool["function"]["name"] for tool in tool_definitions()}
+    rules = _system_prompt()
+    assert {name for name in offered if name in rules} == offered
 
 
 @pytest.mark.parametrize("upstream_call_id", ["call-from-server", None])
@@ -649,17 +761,17 @@ def test_leaked_tool_markup_never_reaches_the_answer() -> None:
         "</function>\n"
         "</tool_call>\n"
     )
-    assert _strip_tool_syntax(leaked) == "Here is what I found."
+    assert strip_tool_syntax(leaked) == "Here is what I found."
 
 
 def test_tool_call_cut_off_by_the_token_budget_is_dropped() -> None:
     cut_off = "Partial answer.\n<tool_call>\n<function=news_search>\n<parameter=query>"
-    assert _strip_tool_syntax(cut_off) == "Partial answer."
+    assert strip_tool_syntax(cut_off) == "Partial answer."
 
 
 def test_prose_mentioning_tool_syntax_inline_is_not_truncated() -> None:
     prose = "The model emits a <tool_call> marker inline when it wants a tool."
-    assert _strip_tool_syntax(prose) == prose
+    assert strip_tool_syntax(prose) == prose
 
 
 def test_final_answer_turns_do_not_mutate_the_conversation() -> None:

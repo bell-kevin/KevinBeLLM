@@ -61,32 +61,6 @@
         </button>
 
         <div class="sidebar-scroll">
-          <section class="sidebar-section" aria-labelledby="toolsTitle">
-            <div class="sidebar-section-title">
-              <h2 id="toolsTitle">Connected tools</h2>
-              <span class="availability-dot" title="Available" aria-label="Available"></span>
-            </div>
-            <p class="section-caption">Available to the assistant when current information helps.</p>
-            <ul class="tool-list">
-              <li>
-                <span class="tool-icon" aria-hidden="true">W</span>
-                <span><strong>Web search</strong><small>Current public pages</small></span>
-              </li>
-              <li>
-                <span class="tool-icon" aria-hidden="true">N</span>
-                <span><strong>News search</strong><small>Recent reporting</small></span>
-              </li>
-              <li>
-                <span class="tool-icon" aria-hidden="true">☂</span>
-                <span><strong>Weather</strong><small>Open-Meteo forecast</small></span>
-              </li>
-              <li>
-                <span class="tool-icon" aria-hidden="true">HF</span>
-                <span><strong>Hugging Face</strong><small>Model discovery</small></span>
-              </li>
-            </ul>
-          </section>
-
           <section class="sidebar-section sidebar-integrations" aria-labelledby="integrationsTitle">
             <h2 id="integrationsTitle">External clients</h2>
             <a class="sidebar-integration-link" href="./zoo-code.html">
@@ -104,8 +78,7 @@
             <div>
               <h2 id="privacyTitle">Privacy boundary</h2>
               <p>
-                Chat inference is local. Live tool queries and retrieved pages travel to
-                their named providers.
+                Chat inference is local. Lookups send their words to a provider.
               </p>
             </div>
           </section>
@@ -213,8 +186,8 @@
                 <h1 id="emptyTitle">What can I help you explore?</h1>
                 <p class="empty-copy">
                   <span id="chooseModelHint">Choose an installed model above.</span>
-                  I can answer locally or use a visible live tool when your question needs
-                  current context.
+                  I look things up when your question needs it, and the source is under the
+                  answer.
                 </p>
                 <div class="suggestion-grid" aria-label="Example prompts">
                   <button type="button" data-prompt="Explain a difficult idea with a concrete example.">
@@ -229,7 +202,7 @@
                     <span>Live news</span>
                     Find what changed today
                   </button>
-                  <button type="button" data-prompt="Find promising open-weight text generation models on Hugging Face.">
+                  <button type="button" data-prompt="Which open AI models are trending on Hugging Face right now? Include their release dates, sizes, and licenses.">
                     <span>Discover</span>
                     Explore open models
                   </button>
@@ -269,7 +242,7 @@
                 role="switch"
                 aria-checked="false"
                 aria-label="Fast local mode"
-                title="Fast local mode: faster llama.cpp GPU sampling without live web, weather, or model tools"
+                title="Fast mode: quicker answers, with every lookup"
                 hidden
               >
                 <span class="reasoning-toggle-dot" aria-hidden="true"></span>
