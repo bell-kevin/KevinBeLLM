@@ -181,6 +181,16 @@ async def get_wikipedia(
     return await lookups.wikipedia(app.state.http, topic, section)
 
 
+@app.get(
+    "/wikipedia/search", operation_id="search_wikipedia", summary="Find Wikipedia articles"
+)
+async def get_wikipedia_search(
+    words: str = Query(..., min_length=1, max_length=300),
+) -> dict[str, Any]:
+    """The articles that fit the words of a web search, with how each one starts."""
+    return await lookups.wikipedia_search(app.state.http, words)
+
+
 @app.get("/dictionary", operation_id="define_word", summary="Look up what a word means")
 async def get_dictionary(
     word: str = Query(..., min_length=1, max_length=80),

@@ -314,7 +314,7 @@ dates, numbers, and sums is less reliable than these tools:
 
 | Tool | What it answers | Where it asks |
 | --- | --- | --- |
-| `web_search`, `news_search`, `fetch_web_page` | Current pages and reporting | SearXNG, and the page itself |
+| `web_search`, `news_search`, `fetch_web_page` | Current pages and reporting | SearXNG, Wikipedia, and the page itself |
 | `wikipedia` | An article's introduction, or one of its sections | Wikipedia |
 | `define_word` | What a word means | Wiktionary |
 | `get_weather` | Conditions, forecast, sun times, UV, air quality, US alerts | Open-Meteo, National Weather Service |
@@ -342,9 +342,10 @@ it, without the menus. The chat template's own markup is taken out of every resu
 the model reads it.
 
 Search engines refuse a server that asks often. So searches go out one at a time, the
-same words are not searched again within ten minutes, and engines that all refused are
-left alone for as long. A web search whose engines gave no answer goes on with the news
-engines and tells the model which ones failed.
+same words are not searched again within ten minutes, and an engine that refused is left
+alone for as long, while the others are still asked. A search whose engines gave little
+or no answer goes on with the news engines and with Wikipedia's own search, which is
+open to everyone, and tells the model which engines failed.
 
 The bounded tool loop's deployed limits are 20 calls over 12 rounds
 (`MAX_TOOL_CALLS`, `MAX_TOOL_ROUNDS`), set above the 6-11 calls measured on
@@ -367,13 +368,14 @@ next question goes out. Of an answer, the browser stores only its random id.
 
 While the model looks something up, the page says "Looking it up…" and nothing about the
 tools. Finished answers render as Markdown in the browser. The model may cite a tool's
-public URL inline when it relies on that source; the app does not mechanically
-append a `Sources` list to the answer. A separate citation card lists only the pages
-that the answer used: the ones it links, and what the model looked up by name, such as
-a Wikipedia article or a forecast. Search results that the answer left out are not
-listed. The renderer is a deferred script that degrades safely: if it fails to load,
-answers remain readable as the plain streamed text and the citation card is dropped
-rather than rendered through an unvetted URL check.
+public URL inline when it relies on that source; the app does not mechanically append a
+`Sources` list to the answer. A separate citation card lists only the pages that the
+answer used: the ones it links, and what the model looked up by name, such as a
+Wikipedia article or a forecast. Search results that the answer left out are not listed,
+nor is an article about a town under an answer about its weather. The renderer is a
+deferred script that degrades safely: if it fails to load, answers remain readable as
+the plain streamed text and the citation card is dropped rather than rendered through an
+unvetted URL check.
 
 Qwen3.8's extended thinking is **on** by default and uses its deepest official
 `xhigh` effort. Artificial Analysis reports an Intelligence Index of

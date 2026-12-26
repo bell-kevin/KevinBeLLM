@@ -16,11 +16,14 @@ from dataclasses import dataclass, field
 
 
 KEEP_SECONDS = 600.0
-# How long engines are left alone after none of them gave an answer. SearXNG itself waits
-# longer with some, and with others not at all.
+# How long an engine is left alone after it refused. SearXNG itself waits longer with some,
+# and with others not at all.
 REFUSED_SECONDS = 600.0
 PAUSE_SECONDS = 1.0
 MAX_KEPT = 100
+# SearXNG's words for an engine that turned this server away. Its other ones, such as
+# "timeout", say nothing about the next search.
+_REFUSALS = ("captcha", "too many requests", "access denied")
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,38 +36,60 @@ class Found:
 
 class Searches:
     """What all answers share: one search at a time, none twice within ten minutes, and none
-    at all for ten minutes after every engine refused.
+    at all for ten minutes with an engine that refused.
 
+    Each engine rests by itself. One that answered, even with nothing, is asked again.
     The results are kept in memory only, for as long as the server runs.
     """
 
     def __init__(self, pause_seconds: float = PAUSE_SECONDS) -> None:
         self._pause_seconds = pause_seconds
         self._kept: OrderedDict[tuple[str, str], tuple[float, Found]] = OrderedDict()
-        self._refused: dict[str, tuple[float, Found]] = {}
+        self._resting: dict[tuple[str, str], tuple[float, str]] = {}
         self._one_at_a_time = asyncio.Lock()
         self._last = 0.0
 
     async def ask(
-        self, category: str, query: str, search: Callable[[], Awaitable[Found]]
+        self,
+        category: str,
+        query: str,
+        search: Callable[[tuple[str, ...]], Awaitable[Found]],
     ) -> Found:
+        """What ``search`` finds. It is given the engines to leave alone."""
         key = (category, " ".join(query.casefold().split()))
         async with self._one_at_a_time:
-            for kept in (self._kept.get(key), self._refused.get(category)):
-                if kept and time.monotonic() < kept[0]:
-                    return kept[1]
+            kept = self._kept.get(key)
+            if kept and time.monotonic() < kept[0]:
+                return kept[1]
             wait = self._last + self._pause_seconds - time.monotonic()
             if self._last and wait > 0:
                 await asyncio.sleep(wait)
+            resting = self._resting_engines(category)
             try:
-                found = await search()
+                answer = await search(tuple(resting))
             finally:
                 self._last = time.monotonic()
-            if found.failed and not found.pages:
-                self._refused[category] = (self._last + REFUSED_SECONDS, found)
-                return found
-            self._kept[key] = (self._last + KEEP_SECONDS, found)
-            self._kept.move_to_end(key)
-            while len(self._kept) > MAX_KEPT:
-                self._kept.popitem(last=False)
+            for engine, reason in answer.failed.items():
+                if _refused(reason) and engine not in resting:
+                    self._resting[category, engine] = (self._last + REFUSED_SECONDS, reason)
+            found = Found(answer.pages, resting | answer.failed)
+            if found.pages or all(map(_refused, answer.failed.values())):
+                self._keep(key, found)
             return found
+
+    def _resting_engines(self, category: str) -> dict[str, str]:
+        return {
+            engine: reason
+            for (of, engine), (until, reason) in self._resting.items()
+            if of == category and time.monotonic() < until
+        }
+
+    def _keep(self, key: tuple[str, str], found: Found) -> None:
+        self._kept[key] = (self._last + KEEP_SECONDS, found)
+        self._kept.move_to_end(key)
+        while len(self._kept) > MAX_KEPT:
+            self._kept.popitem(last=False)
+
+
+def _refused(reason: str) -> bool:
+    return any(refusal in reason.casefold() for refusal in _REFUSALS)
