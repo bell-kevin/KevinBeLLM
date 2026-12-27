@@ -17,6 +17,8 @@ require_text() {
 
 standalone_unit='systemd/cluster/llama-server.service.in'
 standalone_exec="$(grep '^ExecStart=' "${standalone_unit}")"
+auto_unit='systemd/cluster/llama-server-auto.service.in'
+auto_exec="$(grep '^ExecStart=' "${auto_unit}")"
 
 # Ubuntu's user manager rejects these with status 218/CAPABILITIES.
 ! grep -Eq '^(CapabilityBoundingSet|ProtectClock|ProtectHostname|ProtectKernelModules|ProtectKernelLogs)=' "${standalone_unit}" || \
@@ -90,6 +92,44 @@ for setting in \
   'Environment=KEVINBELLM_LLAMA_CACHE_REUSE=0'; do
   require_text "${standalone_unit}" "${setting}"
 done
+
+# The unit for any other computer differs from the measured one only in how the
+# model is laid out over the cards. Everything that confines the service is the same.
+confinement() {
+  grep -Ev '^(#|$|Description=|Environment=|EnvironmentFile=|ExecStart=)' "$1"
+}
+[[ "$(confinement "${standalone_unit}")" == "$(confinement "${auto_unit}")" ]] || \
+  fail "${auto_unit} is not confined like ${standalone_unit}"
+[[ "${auto_exec}" == 'ExecStart=/usr/bin/env -i CUDA_DEVICE_ORDER=PCI_BUS_ID '* ]] || \
+  fail "${auto_unit} does not launch with a cleared environment and PCI-ordered CUDA devices"
+for argument in \
+  '--host 127.0.0.1 --port 8080' \
+  '--offline' \
+  '--no-agent' \
+  '--parallel 1' \
+  '--device ${KEVINBELLM_LLAMA_DEVICE_LIST}' \
+  '--fit on' \
+  '--fit-target ${KEVINBELLM_LLAMA_FIT_TARGET}' \
+  '--flash-attn on' \
+  '--no-mmproj' \
+  '--no-webui' \
+  '--no-slots' \
+  '--reasoning-effort xhigh' \
+  '--reasoning-preserve'; do
+  [[ "${auto_exec}" == *"${argument}"* ]] || fail "${auto_unit} is missing ${argument}"
+done
+# llama.cpp only fits the model to the cards while these are unset.
+! grep -Eq -- '--(n-gpu-layers|gpu-layers|tensor-split|override-tensor)|-(ngl|ts|ot) ' <<<"${auto_exec}" || \
+  fail "${auto_unit} sets a value that turns automatic fitting off"
+# Every variable that the unit expands has a value in the example settings.
+while IFS= read -r variable; do
+  grep -q "^${variable}=" infra/cluster/auto.example.env || \
+    fail "infra/cluster/auto.example.env does not set ${variable}"
+done < <(grep -o '\${[A-Z_]*}' <<<"${auto_exec}" | tr -d '${}' | sort -u)
+require_text infra/cluster/auto.example.env 'KEVINBELLM_LAYOUT=auto'
+require_text infra/cluster/auto.example.env 'KEVINBELLM_LLAMA_CTX_SIZE=45056'
+require_text infra/cluster/auto.example.env 'LLAMA_MODEL_ALIAS=kevinbellm-27b'
+
 require_text scripts/cluster/download-model.sh "preset='27b-q5_k_s'"
 require_text scripts/cluster/download-model.sh "model_repo='unsloth/Qwen3.8-27B-GGUF'"
 require_text scripts/cluster/download-model.sh "model_revision='4ca720788d1e01f1bff70c033e0d0028fd02e502'"
@@ -113,7 +153,7 @@ require_text scripts/cluster/install-services.sh 'MODEL_PRESET must be 27b-iq4_x
 require_text scripts/cluster/install-services.sh 'LLAMA_MODEL_ALIAS must be kevinbellm-27b'
 require_text scripts/cluster/install-services.sh 'Model file not found:'
 require_text scripts/cluster/install-llama-cpp.sh '-DGGML_RPC=OFF'
-require_text scripts/cluster/install-llama-cpp.sh "'GGML_RPC=OFF'"
+require_text scripts/cluster/install-llama-cpp.sh "'GGML_RPC:BOOL=OFF'"
 for optimized_build_setting in \
   '-DGGML_CUDA_FA=ON' \
   '-DGGML_CUDA_GRAPHS=ON' \
@@ -144,6 +184,7 @@ require_text scripts/cluster/cluster-status.sh 'curl --silent --show-error --fai
 
 for runtime_file in \
   "${standalone_unit}" \
+  "${auto_unit}" \
   scripts/cluster/cluster-status.sh \
   scripts/cluster/harden-ssh.sh; do
   ! grep -Eqi -- '--rpc|ggml-rpc-server|50052|50053|rpc-(tunnel|worker)|LLAMA_ARG_RPC' "${runtime_file}" || \
@@ -166,18 +207,23 @@ fi
 if command -v systemd-analyze >/dev/null 2>&1; then
   verify_dir="$(mktemp -d)"
   cleanup_verify_dir() {
-    rm -f -- "${verify_dir}/standalone.env" "${verify_dir}/kevinbellm-standalone.service"
+    rm -f -- "${verify_dir}/standalone.env" "${verify_dir}/kevinbellm-standalone.service" \
+      "${verify_dir}/kevinbellm-auto.service"
     rmdir -- "${verify_dir}"
   }
   trap cleanup_verify_dir EXIT
   printf '%s\n' \
     'MODEL_PATH=/tmp/model.gguf' \
     'LLAMA_MODEL_ALIAS=kevinbellm-27b' >"${verify_dir}/standalone.env"
-  sed \
-    -e 's|@LLAMA_SERVER_BIN@|/usr/bin/true|g' \
-    -e "s|@STANDALONE_ENV@|${verify_dir}/standalone.env|g" \
-    "${standalone_unit}" >"${verify_dir}/kevinbellm-standalone.service"
-  systemd-analyze --user verify "${verify_dir}/kevinbellm-standalone.service"
+  for layout in standalone auto; do
+    unit="${standalone_unit}"
+    [[ "${layout}" == 'standalone' ]] || unit="${auto_unit}"
+    sed \
+      -e 's|@LLAMA_SERVER_BIN@|/usr/bin/true|g' \
+      -e "s|@STANDALONE_ENV@|${verify_dir}/standalone.env|g" \
+      "${unit}" >"${verify_dir}/kevinbellm-${layout}.service"
+    systemd-analyze --user verify "${verify_dir}/kevinbellm-${layout}.service"
+  done
 fi
 
 printf 'Standalone inference contract checks passed.\n'

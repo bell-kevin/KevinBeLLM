@@ -28,6 +28,93 @@ https://bell-kevin.github.io/KevinBeLLM/
 
 https://assistant.kevin-bell.com/
 
+## Run it on your own computer
+
+You need:
+
+- A 64-bit Intel or AMD computer with Ubuntu 24.04 or 26.04.
+- An NVIDIA card, with 16 GB of memory or more for good speed. Two cards count together.
+- 16 GB of RAM, or 32 GB if the model doesn't fit on your cards.
+- About 35 GB of free disk space.
+
+The model comes in two sizes. Pick one by the memory on your cards:
+
+| Card memory | Preset | What to expect |
+| --- | --- | --- |
+| 24 GB or more | `27b-q5_k_s` | The whole model fits on the cards. This is the one the project's own server uses. |
+| 16 GB to 23 GB | `27b-iq4_xs` | All or nearly all of it fits on the cards. |
+| 8 GB to 15 GB | `27b-iq4_xs` | Part of it runs on the processor, so answers come much slower. |
+
+**1. Check the card.** This should list it. If the command is missing, run
+`sudo ubuntu-drivers install` and restart.
+
+```bash
+nvidia-smi
+```
+
+**2. Install the tools.**
+
+```bash
+sudo apt update
+sudo apt install -y git curl openssl build-essential cmake ninja-build podman pipx
+pipx install podman-compose
+```
+
+Then the CUDA compiler. RTX 50 cards need version 12.8 or newer, which comes
+[from NVIDIA](https://developer.nvidia.com/cuda-downloads) instead.
+
+```bash
+sudo apt install -y --no-install-recommends nvidia-cuda-toolkit
+```
+
+**3. Get KevinBeLLM and build llama.cpp**, the program that runs the model. The build is
+made for your processor and cards, and can take half an hour.
+
+```bash
+git clone https://github.com/bell-kevin/KevinBeLLM.git
+cd KevinBeLLM
+./scripts/cluster/install-llama-cpp.sh
+```
+
+**4. Download the model**, with the preset you picked. It is 14 to 19 GB. If the download
+stops, run the same line again and it goes on.
+
+```bash
+./scripts/cluster/download-model.sh --preset 27b-q5_k_s
+```
+
+**5. Start it.** The first start also builds the app and its search engine.
+
+```bash
+./scripts/cluster/install-services.sh --enable-now
+./scripts/start.sh
+./scripts/show-login.sh
+```
+
+Open <http://127.0.0.1:3000> and sign in with the email and password that the last line
+shows. Change the password with **Change password** in the side menu.
+
+Good to know:
+
+- **Something isn't working:** `./scripts/doctor.sh` checks every part, and
+  `journalctl --user -u kevinbellm-llama.service -e` shows what the model server says.
+- **Start with the computer:** run `./scripts/install-autostart.sh` once.
+- **Stop:** `./scripts/stop.sh`, then `systemctl --user stop kevinbellm-llama.service` to
+  free the cards.
+- **Update:** `git pull --ff-only`, then `./scripts/start.sh`.
+- **From your phone:** the app only answers on the computer it runs on. The
+  [remote access guide](infra/cloudflare/README.md) opens it to you alone, with a domain of
+  your own.
+- **Docker instead of Podman:** leave out `podman` and `podman-compose`, and run
+  `./scripts/select-container-engine.sh docker` before `start.sh`.
+- **No NVIDIA card:** leave out step 1 and the CUDA compiler, add `--cpu-only` to
+  `install-llama-cpp.sh`, and pick `27b-iq4_xs`. That is only good for a look around: an
+  answer can take ten minutes or more, or run out of time.
+- **Other settings:** `~/.config/kevinbellm-cluster/standalone.env` holds the model, the
+  cards, and how much of their memory to leave free.
+
+## How the project's own server is set up
+
 KevinBeLLM is an AGPL-licensed, self-hosted AI workspace served from owned
 Ubuntu hardware. The everyday architecture is deliberately simple:
 
@@ -216,8 +303,9 @@ model availability, internal addresses, or service health.
 
 ## Deployment and administration
 
-Follow [the cluster helper guide](infra/cluster/README.md) for the safe
-standalone installation. It covers:
+For your own computer, follow [Run it on your own computer](#run-it-on-your-own-computer).
+[The cluster helper guide](infra/cluster/README.md) describes how the project's own
+server is run. It covers:
 
 - physical inventory and encrypted-boot behavior;
 - stable router DHCP reservations without public port forwarding;
@@ -490,7 +578,8 @@ per-request fields.
   autostart installation, and container-engine selection.
 - `scripts/cluster/` — Ubuntu preparation, SSH hardening, pinned builds, model
   download, service installation, status checks, and GPU lighting control.
-- `systemd/cluster/` — the hardened inference unit template.
+- `systemd/cluster/` — the hardened inference unit templates: the measured two-card
+  layout, and one that fits the model to whatever cards a computer has.
 - `scripts/windows/` — administration-laptop SSH setup and private forwarding.
 - `infra/cluster/` — non-secret examples; active environment files are ignored.
 - `infra/search/` — loopback-only SearXNG built from a pinned image digest, used
@@ -525,7 +614,7 @@ dependencies with `--require-hashes` and then runs:
   renderer;
 - `bash -n` over every tracked shell script, and a PowerShell parse check over
   the Windows administration scripts;
-- `scripts/check-standalone-contract.sh`, which pins the standalone unit's
+- `scripts/check-standalone-contract.sh`, which pins the standalone units'
   inference settings, local-only build, and loopback endpoint so retuning
   inference fails the build until the expected values are updated deliberately;
 - `scripts/check-public-tree.sh`, which fails if a private runtime file, model,

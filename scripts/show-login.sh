@@ -20,4 +20,4 @@ echo "Email:    ${email}"
 echo "Password: ${password}"
 echo
 echo "This is the one-time bootstrap password from .env."
-echo "After you change it in Settings > Account, this value is intentionally stale."
+echo "After you change it with Change password in the side menu, this value is intentionally stale."

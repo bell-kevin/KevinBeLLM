@@ -1,5 +1,12 @@
 # Machine A inference
 
+This guide is about the project's own server, Machine A: one FX-8370, an RTX 3060, and
+an RTX 3070. To install KevinBeLLM on another computer, follow
+[Run it on your own computer](../../README.md#run-it-on-your-own-computer) instead. The
+same scripts notice which computer they are on: Machine A gets the fixed build, settings,
+and layout below, and any other gets a build for its own processor and cards and a
+service that fits the model to them.
+
 The safe everyday deployment runs entirely on Machine A:
 
 ```text
