@@ -1,9 +1,9 @@
 <a name="readme-top"></a>
 
-# KevinBeLLM: private local AI
+# Private home LLM
 
-A private AI chat that runs at home. A 27B model on two consumer graphics cards
-answers your questions, looks things up when it needs to, and shows its sources.
+KevinBeLLM is a private LLM chat that runs at home. A 27B model on two consumer graphics
+cards answers your questions, looks things up when it needs to, and shows its sources.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/chat-dark.webp">
