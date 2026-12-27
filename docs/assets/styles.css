@@ -405,6 +405,16 @@ h1 em {
   background: var(--green-fill-hover);
 }
 
+.button-secondary {
+  color: var(--text-soft);
+  background: var(--wash);
+  border-color: var(--line);
+}
+
+.button-secondary:hover {
+  border-color: var(--line-bright);
+}
+
 .access-note {
   display: flex;
   align-items: flex-start;
