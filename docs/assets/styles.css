@@ -805,6 +805,12 @@ h1 em {
   color: var(--text-soft);
 }
 
+.hardware-actions {
+  display: flex;
+  justify-content: center;
+  margin-top: 28px;
+}
+
 .pool-note {
   max-width: 840px;
   margin: 24px auto 0;
@@ -1065,7 +1071,8 @@ footer p {
   }
 
   .hero-actions,
-  .hero-actions .button {
+  .hero-actions .button,
+  .hardware-actions .button {
     width: 100%;
   }
 
