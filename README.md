@@ -2,6 +2,28 @@
 
 # KevinBeLLM: private local AI
 
+A private AI chat that runs at home. A 27B model on two consumer graphics cards
+answers your questions, looks things up when it needs to, and shows its sources.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/chat-dark.webp">
+  <img src="docs/assets/screenshots/chat-light.webp" alt="KevinBeLLM in a browser on a computer. It answers &quot;Do I need an umbrella in Seattle tomorrow?&quot; and lists its two weather sources under the answer.">
+</picture>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-answer-dark.webp">
+    <img src="docs/assets/screenshots/phone-answer-light.webp" width="36%" alt="KevinBeLLM on a phone. It says what petrichor means and lists Wiktionary as its source.">
+  </picture>
+  &nbsp;
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-start-dark.webp">
+    <img src="docs/assets/screenshots/phone-start-light.webp" width="36%" alt="The start page on a phone, with four example questions to tap.">
+  </picture>
+</p>
+
+<sub>Pictures from a test copy of the app. The same 27B model answered, in its smaller preset (IQ4_XS).</sub>
+
 https://bell-kevin.github.io/KevinBeLLM/
 
 https://assistant.kevin-bell.com/
