@@ -1,0 +1,109 @@
+# TEMPORARY: runs the tests, real lookups and the page. Removed before the pull request.
+name: Live check
+on:
+  push:
+    branches: [live-check]
+permissions:
+  contents: write
+concurrency:
+  group: live-check-v16
+  cancel-in-progress: true
+jobs:
+  look:
+    if: "!contains(github.event.head_commit.message, '[results]')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, time-a, time-b, asks-explain-fast, asks-explain-think, calls-new-explain-fast, calls-vm-explain-fast, calls-new-follow-fast, calls-vm-follow-fast, calls-new-explain-think, calls-new-follow-think]
+    env:
+      PART: ${{ matrix.part }}
+      OUT: ${{ github.workspace }}/.github/live-check/out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: services/assistant-web/requirements-dev.txt
+      - if: matrix.part != 'menu'
+        run: cd services/assistant-web && python -m pip install -q --require-hashes -r requirements-dev.txt
+      - if: contains('page pagethinks end menu', matrix.part)
+        run: |
+          sudo apt-get update -q >/dev/null && sudo apt-get install -yq fonts-roboto-unhinted >/dev/null
+          mkdir -p "$RUNNER_TEMP/drive" && cd "$RUNNER_TEMP/drive" && npm init -y >/dev/null && npm i --ignore-scripts playwright-core >/dev/null
+          cp "$GITHUB_WORKSPACE"/.github/live-check/*.mjs .
+      - name: Run
+        run: |
+          mkdir -p "$OUT"; L=.github/live-check
+          case "$PART" in
+            tests) (cd services/assistant-web && python -m pytest -q --tb=line 2>&1 | grep -E 'Error|FAILED|passed|failed' | cut -c1-300 | tail -40) > "$OUT/tests-web.txt" || true
+                   (cd services/live-tools && python -m pytest -q --tb=line 2>&1 | grep -E 'Error|FAILED|passed|failed' | cut -c1-300 | tail -40) > "$OUT/tests-tools.txt" || true
+                   (bash scripts/check-public-tree.sh; bash -n scripts/doctor.sh && echo doctor ok; cd services/assistant-web; for f in app login markdown theme zoo-code; do node --check static/$f.js; done; node --test tests/markdown.test.mjs tests/theme.test.mjs 2>&1 | tail -12) > "$OUT/tests-other.txt" 2>&1 || true ;;
+            lookups) python $L/serve_tools.py services/live-tools > /dev/null 2>&1 & sleep 4
+                   timeout 300 python $L/ask.py services/assistant-web $L/calls.json "$OUT/lookups.txt" > "$OUT/ask.txt" 2>&1 || true ;;
+            page|pagethinks) python $L/serve_tools.py services/live-tools > /dev/null 2>&1 & sleep 4
+                  THINKS="$([ "$PART" = page ] && echo no || echo yes)" SERVE_APP="$PWD/$L/serve_app.py" APP_DIR="$PWD/services/assistant-web" DATA_DIR="$RUNNER_TEMP/data" timeout 300 node "$RUNNER_TEMP/drive/e2e.mjs" > "$OUT/$PART.txt" 2>&1 || true ;;
+            end) python $L/serve_tools.py services/live-tools > /dev/null 2>&1 & sleep 4
+                  THINKS=end SERVE_APP="$PWD/$L/serve_app.py" APP_DIR="$PWD/services/assistant-web" DATA_DIR="$RUNNER_TEMP/data" timeout 500 node "$RUNNER_TEMP/drive/end.mjs" > "$OUT/end-log.txt" 2>&1 || true ;;
+            menu) git worktree add "$RUNNER_TEMP/before" origin/main >/dev/null
+                  BEFORE="$RUNNER_TEMP/before/services/assistant-web/static" AFTER="$PWD/services/assistant-web/static" timeout 300 node "$RUNNER_TEMP/drive/menu.mjs" > "$OUT/menu-log.txt" 2>&1 || true ;;
+            smallnew|smallold) curl -sfL -o /tmp/m.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf & CMAKE_BUILD_PARALLEL_LEVEL=4 python -m pip install -q llama-cpp-python==0.3.38 2>&1 | tail -2; wait
+                  S="$PWD/services"; if [ "$PART" = smallold ]; then git worktree add "$RUNNER_TEMP/old" f47d5e42f9fd754c5178d092ee61d440f62adf50 >/dev/null; S="$RUNNER_TEMP/old/services"; fi
+                  python $L/serve_tools.py "$S/live-tools" > /dev/null 2>&1 & sleep 4
+                  GGUF=/tmp/m.gguf timeout 660 python $L/small_model.py "$S/assistant-web" > "$OUT/$PART.txt" 2>"$RUNNER_TEMP/err.txt" || true; tail -1 "$RUNNER_TEMP/err.txt" | cut -c1-200 >> "$OUT/$PART.txt" ;;
+            pagesold) git worktree add "$RUNNER_TEMP/old" fd5cb80d1e1b5b0f5113c32dd39cb4b0a56b0ca5 >/dev/null
+                  timeout 400 python $L/pages.py "$RUNNER_TEMP/old/services/assistant-web" > "$OUT/pagesold.txt" 2>&1 || true ;;
+            pagesnew) timeout 400 python $L/pages.py services/assistant-web day > "$OUT/pagesnew.txt" 2>&1 || true ;;
+            scores) python $L/serve_tools.py services/live-tools > /dev/null 2>&1 & sleep 4
+                  timeout 400 python $L/scores.py > "$OUT/scores.txt" 2>"$RUNNER_TEMP/err.txt" || true; tail -3 "$RUNNER_TEMP/err.txt" | cut -c1-300 >> "$OUT/scores.txt" ;;
+            asks-*) curl -sfL -o /tmp/m.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf & CMAKE_BUILD_PARALLEL_LEVEL=4 python -m pip install -q llama-cpp-python==0.3.38 2>&1 | tail -2; wait
+                  case "$PART" in *think*) export MODE=think;; *) export MODE=fast;; esac; export FULL=1 BOWL=1 REFUSED=1 LONG=2600; QUESTIONS="$(echo "$PART" | cut -d- -f2)"; export QUESTIONS
+                  python $L/serve_tools.py services/live-tools > /dev/null 2>&1 & sleep 4
+                  GGUF=/tmp/m.gguf timeout 1300 python $L/towns.py services/assistant-web > "$OUT/$PART.txt" 2>"$RUNNER_TEMP/err.txt" || true; tail -1 "$RUNNER_TEMP/err.txt" | cut -c1-200 >> "$OUT/$PART.txt" ;;
+            calls-*) curl -sfL -o /tmp/m.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf & CMAKE_BUILD_PARALLEL_LEVEL=4 python -m pip install -q llama-cpp-python==0.3.38 2>&1 | tail -2; wait
+                  S="$PWD/services"; case "$PART" in *old*) git worktree add "$RUNNER_TEMP/old" 97bd0df >/dev/null; S="$RUNNER_TEMP/old/services";; esac
+                  case "$PART" in *think*) export MODE=think;; *) export MODE=fast;; esac; case "$PART" in *explain*) export CALLS=explain;; *other*) export CALLS=other;; *follow*) export CALLS=follow;; *) export CALLS=chat;; esac; case "$PART" in *-v?-*) VARIANT="$(echo "$PART" | cut -c8)"; export VARIANT;; esac
+                  python $L/serve_tools.py "$S/live-tools" > /dev/null 2>&1 & sleep 4
+                  GGUF=/tmp/m.gguf LIMIT=1000 timeout 1300 python $L/towns.py "$S/assistant-web" > "$OUT/$PART.txt" 2>"$RUNNER_TEMP/err.txt" || true; tail -1 "$RUNNER_TEMP/err.txt" | cut -c1-200 >> "$OUT/$PART.txt" ;;
+            time-*) curl -sfL -o /tmp/m.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf & CMAKE_BUILD_PARALLEL_LEVEL=4 python -m pip install -q llama-cpp-python==0.3.38 2>&1 | tail -2; wait
+                  git worktree add "$RUNNER_TEMP/old" 97bd0df >/dev/null
+                  export MODE=fast FULL=1 BOWL=1 REFUSED=1 LONG=90
+                  python $L/serve_tools.py services/live-tools > /dev/null 2>&1 & sleep 4
+                  for Q in explain chat; do for S in "$RUNNER_TEMP/old/services" "$PWD/services" "$RUNNER_TEMP/old/services" "$PWD/services"; do echo "=== $Q $(case "$S" in *old*) echo old;; *) echo new;; esac)"
+                  QUESTIONS=$Q GGUF=/tmp/m.gguf timeout 400 python $L/towns.py "$S/assistant-web" 2>/dev/null | grep -E '^Q |CALL' | cut -c1-200; done; done > "$OUT/$PART.txt" || true ;;
+            engines) timeout 500 bash $L/engines.sh > "$OUT/engines.txt" 2>&1 || true ;;
+            search) timeout 400 bash $L/bowl.sh > "$OUT/search.txt" 2>&1 || true ;;
+            towns*) curl -sfL -o /tmp/m.gguf https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf & CMAKE_BUILD_PARALLEL_LEVEL=4 python -m pip install -q llama-cpp-python==0.3.38 2>&1 | tail -2; wait
+                  S="$PWD/services"; case "$PART" in *old*) git worktree add "$RUNNER_TEMP/old" fd5cb80d1e1b5b0f5113c32dd39cb4b0a56b0ca5 >/dev/null; S="$RUNNER_TEMP/old/services";; esac
+                  case "$PART" in *think*) export MODE=think;; *) export MODE=fast;; esac; case "$PART" in *full*) export FULL=1;; esac
+                  case "$PART" in *two) export NTH=1;; esac
+                  case "$PART" in *refused*) export BOWL=1 REFUSED=1;; *bowl*) export BOWL=1; bash $L/bowl.sh > /dev/null 2>&1 || true;; esac
+                  python $L/serve_tools.py "$S/live-tools" > /dev/null 2>&1 & sleep 4
+                  GGUF=/tmp/m.gguf LIMIT=560 timeout 1080 python $L/towns.py "$S/assistant-web" > "$OUT/$PART.txt" 2>"$RUNNER_TEMP/err.txt" || true; tail -1 "$RUNNER_TEMP/err.txt" | cut -c1-200 >> "$OUT/$PART.txt" ;;
+            extra) [ -f $L/extra.sh ] && timeout 300 bash $L/extra.sh > "$OUT/extra.txt" 2>&1 || true ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.part }}
+          path: .github/live-check/out
+          include-hidden-files: true
+  save:
+    needs: look
+    if: "always() && !contains(github.event.head_commit.message, '[results]')"
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@v4
+        with:
+          path: .github/live-check/out
+          merge-multiple: true
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 .github/live-check/strip.py .github/live-check/out
+          git add -f .github/live-check/out && git commit -qm "[results] live check" && git push -q origin HEAD:live-check

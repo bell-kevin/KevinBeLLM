@@ -16,6 +16,7 @@ from app.assistant import (
     MAX_TOOL_CALLS,
     _final_answer_turns,
     _system_prompt,
+    _with_note,
     installed_models,
     run_chat,
 )
@@ -379,6 +380,46 @@ def test_the_prompt_names_only_tools_that_exist() -> None:
     offered = {tool["function"]["name"] for tool in tool_definitions()}
     rules = _system_prompt()
     assert {name for name in offered if name in rules} == offered
+
+
+def test_an_explanation_does_not_pass_for_writing() -> None:
+    """With both rules side by side, the model could choose, and skipped the lookup."""
+    rules = " ".join(_system_prompt().split())
+    assert "article about it before you explain it, every time" in rules
+    assert "writing, brainstorming, and code need no lookup" not in rules
+
+
+def test_the_newest_question_carries_the_note_and_the_others_do_not() -> None:
+    messages = [
+        {"role": "user", "content": "How does an engine work?"},
+        {"role": "assistant", "content": "It burns fuel."},
+        {"role": "user", "content": "And how does a brake work?"},
+    ]
+    shown = _with_note(messages)
+    assert shown[:2] == messages[:2]
+    assert shown[2]["role"] == "user"
+    assert shown[2]["content"].startswith(
+        "And how does a brake work?\n\n(Note from the app, not from the user"
+    )
+    # What the page and the next request see stays as the user wrote it.
+    assert messages[2]["content"] == "And how does a brake work?"
+
+
+@pytest.mark.parametrize(
+    ("question", "noted"),
+    [
+        ("Explain how a car engine works, step by step, in detail.", True),
+        ("Why is the sky blue?", True),
+        ("What causes the tides?", True),
+        ("What\u2019s a transformer?", True),
+        ("Thanks, that helped!", False),
+        ("Can you say that in one sentence?", False),
+        ("Write a two-line birthday wish for a colleague.", False),
+    ],
+)
+def test_the_note_stays_off_what_cannot_ask_for_an_explanation(question: str, noted: bool) -> None:
+    messages = [{"role": "user", "content": question}]
+    assert (_with_note(messages) != messages) is noted
 
 
 @pytest.mark.parametrize("upstream_call_id", ["call-from-server", None])
