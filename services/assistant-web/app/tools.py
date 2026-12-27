@@ -29,7 +29,7 @@ from .tool_text import without_template_markup
 from .user_times import convert_clock, in_user_time, named_zone, spoken_moment
 
 
-USER_AGENT = "KevinBeLLM/1.0 (+https://github.com/bell-kevin/KevinBeLLM)"
+USER_AGENT = "KevinBeLLM/1.0 (+https://github.com/bell-kevin/private-home-llm)"
 MAX_JSON_BYTES = 1_048_576
 MAX_REDIRECTS = 3
 MAX_RESULTS = 8

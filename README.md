@@ -24,7 +24,7 @@ answers your questions, looks things up when it needs to, and shows its sources.
 
 <sub>Pictures from a test copy of the app. The same 27B model answered, in its smaller preset (IQ4_XS).</sub>
 
-https://bell-kevin.github.io/KevinBeLLM/
+https://bell-kevin.github.io/private-home-llm/
 
 ## Run it on your own computer
 
@@ -69,8 +69,8 @@ sudo apt install -y --no-install-recommends nvidia-cuda-toolkit
 made for your processor and cards, and can take half an hour.
 
 ```bash
-git clone https://github.com/bell-kevin/KevinBeLLM.git
-cd KevinBeLLM
+git clone https://github.com/bell-kevin/private-home-llm.git
+cd private-home-llm
 ./scripts/cluster/install-llama-cpp.sh
 ```
 
@@ -131,7 +131,7 @@ model API are not published directly to the LAN or Internet; SSH is the only
 LAN-facing administration service, and remote web traffic arrives through an
 outbound Cloudflare Tunnel.
 
-The public [GitHub Pages site](https://bell-kevin.github.io/KevinBeLLM/) is only a static project landing
+The public [GitHub Pages site](https://bell-kevin.github.io/private-home-llm/) is only a static project landing
 page. It has no login form, runtime probe, model-health indicator, analytics, or
 private configuration. The actual assistant runs at an address of its own, which
 authorized users enter first through Cloudflare Access and then through
@@ -585,7 +585,7 @@ per-request fields.
 - `infra/cloudflare/` — the named-tunnel adapter for authenticated remote
   access; its token file and environment are ignored.
 - `docs/` — source for the static
-  [GitHub Pages landing site](https://bell-kevin.github.io/KevinBeLLM/).
+  [GitHub Pages landing site](https://bell-kevin.github.io/private-home-llm/).
 
 KevinBeLLM retains Argon2 password hashing, hashed sessions, CSRF and origin
 checks, a bounded tool loop, SearXNG integration, live-data tools, and a
@@ -669,6 +669,6 @@ corresponding source and set `SOURCE_URL` to this exact public repository.
 Never commit private environment files, passwords, SSH keys, Cloudflare tunnel
 credentials, model files, account databases, logs, or chat exports.
 
-https://bell-kevin.github.io/KevinBeLLM/
+https://bell-kevin.github.io/private-home-llm/
 
 <p align="left"><a href="#readme-top">back to top</a></p>

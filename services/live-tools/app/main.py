@@ -17,7 +17,7 @@ from .places import find_place
 
 # Wikipedia refuses automated requests whose name comes without an address to reach.
 # The assistant service sends the same one when it reads a page.
-USER_AGENT = "KevinBeLLM/2.0 (+https://github.com/bell-kevin/KevinBeLLM)"
+USER_AGENT = "KevinBeLLM/2.0 (+https://github.com/bell-kevin/private-home-llm)"
 REQUEST_TIMEOUT = httpx.Timeout(20.0, connect=8.0)
 TIME_ZONE_PATTERN = r"^[A-Za-z0-9_+\-/]{1,64}$"
 

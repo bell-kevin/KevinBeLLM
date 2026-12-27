@@ -182,7 +182,7 @@ def load_settings() -> Settings:
         public_origin=public_origin,
         secure_cookie=parsed_public.scheme == "https",
         source_url=_http_url(
-            "SOURCE_URL", "https://github.com/bell-kevin/KevinBeLLM"
+            "SOURCE_URL", "https://github.com/bell-kevin/private-home-llm"
         ),
         inference_base_url=inference_base_url,
         searxng_url=_http_url(
