@@ -1,0 +1,17 @@
+  5 Can you explain photosynthesis in simple words? -> wikipedia {"topic": "Photosynthesis"}
+  2 Explain how a car engine works, step by step, in detail. -> wikipedia {"topic": "Car engine"}
+  4 Explain how a car engine works, step by step, in detail. -> wikipedia {"topic": "Internal combustion engine"}
+  5 Explain how a mortgage works. -> wikipedia {"topic": "Mortgage"}
+  6 How do vaccines work? -> wikipedia {"topic": "Vaccine"}
+  5 How does Wi-Fi work? -> wikipedia {"topic": "Wi-Fi"}
+  1 How does a refrigerator keep food cold? -> wikipedia {"topic": "Refrigeration"}
+  4 How does a refrigerator keep food cold? -> wikipedia {"topic": "Refrigerator"}
+  1 How does a refrigerator keep food cold? -> wikipedia {"topic": "refrigerator"}
+  1 Walk me through how a bill becomes a law in the US. -> wikipedia {"topic": "Bill becoming law in the United States"}
+  2 Walk me through how a bill becomes a law in the US. -> wikipedia {"topic": "How a bill becomes a law"}
+  1 Walk me through how a bill becomes a law in the US. -> wikipedia {"topic": "Legislative process in the United States"}
+  1 Walk me through how a bill becomes a law in the US. -> wikipedia {"topic": "Legislative process"}
+  1 What causes the tides? -> wikipedia {"topic": "Tide"}
+  3 What causes the tides? -> wikipedia {"topic": "Tides"}
+  1 What causes the tides? -> wikipedia {"topic": "tides"}
+  6 Why is the sky blue? -> wikipedia {"topic": "Why is the sky blue"}

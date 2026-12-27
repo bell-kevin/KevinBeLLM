@@ -1,0 +1,35 @@
+=== explain old
+Q How does a refrigerator keep food cold? (first words after 134s, all after 145s)
+Q What causes the tides? (first words after 1s, all after 12s)
+Q Explain how a car engine works, step by step, in detail. (first words after 2s, all after 12s)
+Q How does Wi-Fi work? (first words after 1s, all after 12s)
+=== explain new
+   CALL wikipedia {'topic': 'Refrigerator'} 0.2s, nitrogen False -> 3863 characters, 0 results, place None
+Q How does a refrigerator keep food cold? (first words after 140s, all after 202s)
+   CALL wikipedia {'topic': 'Tides'} 0.2s, nitrogen False -> 2293 characters, 0 results, place None
+Q What causes the tides? (first words after 33s, all after 44s)
+   CALL wikipedia {'topic': 'Internal combustion engine'} 0.3s, nitrogen False -> 3483 characters, 0 results, place None
+   CALL wikipedia {'topic': 'Internal combustion engine', 'section': 'Reciprocating engines'} 0.2s, nitrogen False -> 8531 characters, 0 results, place None
+=== explain old
+Q How does a refrigerator keep food cold? (first words after 134s, all after 145s)
+Q What causes the tides? (first words after 1s, all after 12s)
+Q Explain how a car engine works, step by step, in detail. (first words after 2s, all after 12s)
+Q How does Wi-Fi work? (first words after 1s, all after 12s)
+=== explain new
+   CALL wikipedia {'topic': 'Refrigerator'} 0.3s, nitrogen False -> 3848 characters, 0 results, place None
+Q How does a refrigerator keep food cold? (first words after 140s, all after 203s)
+   CALL wikipedia {'topic': 'Tides'} 0.2s, nitrogen False -> 2293 characters, 0 results, place None
+Q What causes the tides? (first words after 34s, all after 45s)
+   CALL wikipedia {'topic': 'Internal combustion engine'} 0.2s, nitrogen False -> 3483 characters, 0 results, place None
+   CALL wikipedia {'section': 'Reciprocating engines', 'topic': 'Internal combustion engine'} 0.2s, nitrogen False -> 8531 characters, 0 results, place None
+=== chat old
+Q Write a two-line birthday wish for a colleague. (first words after 134s, all after 138s)
+Q Guitar or piano for a beginner? Just give me your opinion. (first words after 2s, all after 13s)
+Q Give me five name ideas for a gray cat. (first words after 1s, all after 12s)
+Q Write a Python function that reverses a string. (first words after 1s, all after 12s)
+=== chat new
+Q Write a two-line birthday wish for a colleague. (first words after 138s, all after 141s)
+Q Guitar or piano for a beginner? Just give me your opinion. (first words after 2s, all after 13s)
+Q Give me five name ideas for a gray cat. (first words after 2s, all after 12s)
+Q Write a Python function that reverses a string. (first words after 2s, all after 13s)
+=== chat old

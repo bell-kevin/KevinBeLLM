@@ -1,0 +1,13 @@
+  6 ('And how does a freezer stay colder than that?',) -> NO LOOKUP 
+  1 ('And how does a freezer stay colder than that?',) -> wikipedia {"topic": "Freezer"}
+  1 ('And how does a freezer stay colder than that?',) -> wikipedia {"topic": "Refrigerator", "section": "Freezer"}
+  7 ('And how does a freezer stay colder than that?',) -> wikipedia {"topic": "Refrigerator"}
+  4 ('Can you explain that to a five year old?',) -> NO LOOKUP 
+ 11 ('Can you explain that to a five year old?',) -> wikipedia {"topic": "Refrigerator"}
+ 15 ('Can you say that in one sentence?',) -> NO LOOKUP 
+ 15 ('Thanks, that helped!',) -> NO LOOKUP 
+ 15 ('Turn that into a short poem.',) -> NO LOOKUP 
+ 15 ('Which brand would you buy? Just your opinion.',) -> NO LOOKUP 
+  1 ('Why does that matter for food safety?',) -> NO LOOKUP 
+  1 ('Why does that matter for food safety?',) -> wikipedia {"topic": "Food safety and refrigeration"}
+ 13 ('Why does that matter for food safety?',) -> wikipedia {"topic": "Food safety"}

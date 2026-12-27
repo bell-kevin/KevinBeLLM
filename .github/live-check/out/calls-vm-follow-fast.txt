@@ -1,0 +1,12 @@
+ 10 ('And how does a freezer stay colder than that?',) -> NO LOOKUP 
+  1 ('And how does a freezer stay colder than that?',) -> wikipedia {"topic": "Freezer"}
+  1 ('And how does a freezer stay colder than that?',) -> wikipedia {"topic": "Refrigerator"}
+  9 ('Can you explain that to a five year old?',) -> NO LOOKUP 
+  2 ('Can you explain that to a five year old?',) -> wikipedia {"topic": "Refrigerator"}
+ 12 ('Can you say that in one sentence?',) -> NO LOOKUP 
+ 12 ('Thanks, that helped!',) -> NO LOOKUP 
+ 12 ('Turn that into a short poem.',) -> NO LOOKUP 
+ 12 ('Which brand would you buy? Just your opinion.',) -> NO LOOKUP 
+  8 ('Why does that matter for food safety?',) -> NO LOOKUP 
+  1 ('Why does that matter for food safety?',) -> define_word {"word": "foodborne illness"}
+  2 ('Why does that matter for food safety?',) -> wikipedia {"topic": "Food safety"}
