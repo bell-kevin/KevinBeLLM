@@ -336,6 +336,12 @@ the two currency codes and not the amount. The calculator and the converter refu
 notation that people read in two ways, such as `80 + 15%`, and tell the model how to
 write it instead.
 
+An explanation of how something works, or why it happens, starts with the Wikipedia
+article about it, with `Fast` and with `Think`. The rules alone did not get `Fast` to do
+that, so the app adds a short note for the model beside a question whose words could ask
+for an explanation. The page shows the question without it. A lookup only checks what the
+article says, so a detail that is not in it still comes from the model's memory.
+
 Times come out in the user's own zone. The server puts it in front of every time in a page
 or a search result whose zone is known, so the model reads `5:30 PM MT (7:30 p.m. ET)`
 and has no sum to do. That covers a table's column such as "Time (EST)" and a page that
