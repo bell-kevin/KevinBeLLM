@@ -24,7 +24,7 @@ UNREAD_SECONDS = 10 * 60
 YIELD_SECONDS = 2 * 60
 # A finished answer waits this long for its page to come back.
 KEEP_SECONDS = 30 * 60
-# Finished answers that wait at the same time. The oldest one goes first.
+# Finished answers that wait at the same time. The one that finished first goes first.
 KEEP_ANSWERS = 8
 HEARTBEAT_SECONDS = 12.0
 
@@ -53,6 +53,7 @@ class Answer:
         self._readers = 0
         self._task: asyncio.Task[None] | None = None
         self._timer: asyncio.TimerHandle | None = None
+        self._on_finish: Callable[[], None] | None = None
         self._on_forget: Callable[[], None] | None = None
         self._changed = asyncio.Event()
         # What connected pages still have to be sent, in order.
@@ -108,6 +109,8 @@ class Answer:
             self.stop()
         else:
             self._after(KEEP_SECONDS, self.forget)
+            if self._on_finish is not None:
+                self._on_finish()
 
     def stop(self) -> None:
         """End the work and every page's reading at once, dropping what was not sent."""
@@ -123,6 +126,10 @@ class Answer:
         if self._on_forget is not None:
             on_forget, self._on_forget = self._on_forget, None
             on_forget()
+
+    def when_finished(self, callback: Callable[[], None]) -> None:
+        """Called once the work is over, if there is an answer to keep."""
+        self._on_finish = callback
 
     def when_forgotten(self, callback: Callable[[], None]) -> None:
         self._on_forget = callback
@@ -224,7 +231,18 @@ class AnswerStore:
             if self._answers.get(key) is answer:
                 del self._answers[key]
 
+        def finished() -> None:
+            if self._answers.get(key) is not answer:
+                return
+            # Behind the ones that finished before it. A long answer that was asked first
+            # must not be the first to go in the moment it is done.
+            self._answers[key] = self._answers.pop(key)
+            self._drop_oldest()
+
+        answer.when_finished(finished)
         answer.when_forgotten(forget)
+
+    def _drop_oldest(self) -> None:
         finished = [kept for kept in self._answers.values() if kept.finished]
         for kept in finished[: max(0, len(finished) - KEEP_ANSWERS)]:
             kept.forget()

@@ -302,12 +302,89 @@ def test_answers_are_kept_apart_and_bounded(monkeypatch) -> None:
             answer = Answer(1 + number % 2)
             store.add(SESSION, str(number), answer)
             await Script(answer).finish("Done")
-        assert store.get(SESSION, "0") is None and store.get(SESSION, "3") is not None
+            # Never one over the limit, not even until the next question.
+            assert len(store) == min(number + 1, 2)
+        assert store.get(SESSION, "1") is None
+        assert store.get(SESSION, "2") is not None and store.get(SESSION, "3") is not None
         assert store.get(b"another session", "3") is None
         store.release(b"another session", "3")
         assert store.get(SESSION, "3") is not None
         store.stop_user(2)
         assert store.get(SESSION, "3") is None and store.get(SESSION, "2") is not None
+        await store.close()
+
+    run(exercise)
+
+
+def test_overlapping_answers_stay_within_the_limit_and_the_newest_is_kept(monkeypatch) -> None:
+    monkeypatch.setattr(answers_module, "KEEP_ANSWERS", 2)
+
+    async def exercise() -> None:
+        store = AnswerStore()
+        other = b"another session"
+        keys = [(SESSION, "long"), (SESSION, "a"), (other, "a"), (SESSION, "b"), (other, "b")]
+        scripts = {}
+        for key in keys:
+            answer = Answer(1 if key[0] == SESSION else 2)
+            store.add(*key, answer)
+            scripts[key] = Script(answer)
+
+        def kept() -> list[tuple[bytes, str]]:
+            return [key for key in keys if (held := store.get(*key)) and held.finished]
+
+        # Running answers do not count, and none of them is dropped for a finished one.
+        assert len(store) == 5 and kept() == []
+        await scripts[SESSION, "a"].finish("Mine")
+        # A failed answer waits for its page like any other.
+        await scripts[other, "a"].say("error", message="The model stopped")
+        scripts[other, "a"]._steps.put_nowait(None)
+        await settle()
+        assert kept() == [(SESSION, "a"), (other, "a")]
+        await scripts[SESSION, "b"].finish("Mine too")
+        assert kept() == [(other, "a"), (SESSION, "b")]
+        await scripts[other, "b"].finish("Theirs")
+        assert kept() == [(SESSION, "b"), (other, "b")]
+        assert store.get(SESSION, "long") is not None and not scripts[SESSION, "long"].cancelled
+
+        # The first one asked is the last to finish. Its page has had no chance to come
+        # back yet, so an answer that has waited longer goes instead.
+        await scripts[SESSION, "long"].finish("At last")
+        assert kept() == [(SESSION, "long"), (other, "b")] and len(store) == 2
+        returned = Page(store.get(SESSION, "long"), returning=True)
+        await asyncio.wait({returned.task})
+        assert returned.received[-1][1]["content"] == "At last"
+        # The same id in another session is another answer, or none.
+        assert store.get(other, "long") is None and store.get(SESSION, "b") is None
+        await store.close()
+        assert len(store) == 0
+
+    run(exercise)
+
+
+def test_a_page_that_is_still_reading_gets_all_of_an_answer_that_is_dropped(monkeypatch) -> None:
+    monkeypatch.setattr(answers_module, "KEEP_ANSWERS", 1)
+
+    async def exercise() -> None:
+        store = AnswerStore()
+        slow = Answer(1)
+        store.add(SESSION, "slow", slow)
+        script = Script(slow)
+        slow.attach()
+        reading = slow.read(from_start=False, heartbeat="test")
+        await script.say("delta", content="one ")
+        assert parse(await anext(reading)) == ("delta", {"content": "one "})
+        await script.say("delta", content="two")
+        await script.finish("one two")
+
+        newer = Answer(1)
+        store.add(SESSION, "newer", newer)
+        await Script(newer).finish("Newer")
+        assert store.get(SESSION, "slow") is None and store.get(SESSION, "newer") is newer
+        assert [parse(frame) async for frame in reading] == [
+            ("delta", {"content": "two"}),
+            ("done", {"content": "one two", "model": "m", "sources": []}),
+        ]
+        slow.detach()
         await store.close()
 
     run(exercise)
