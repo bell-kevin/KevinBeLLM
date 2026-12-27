@@ -133,9 +133,9 @@ outbound Cloudflare Tunnel.
 
 The public [GitHub Pages site](https://bell-kevin.github.io/KevinBeLLM/) is only a static project landing
 page. It has no login form, runtime probe, model-health indicator, analytics, or
-private configuration. Authorized users enter the actual assistant at
-<https://assistant.kevin-bell.com/>, first through Cloudflare Access and then
-through KevinBeLLM's own login.
+private configuration. The actual assistant runs at an address of its own, which
+authorized users enter first through Cloudflare Access and then through
+KevinBeLLM's own login.
 
 ## Hardware and model
 
@@ -670,7 +670,5 @@ Never commit private environment files, passwords, SSH keys, Cloudflare tunnel
 credentials, model files, account databases, logs, or chat exports.
 
 https://bell-kevin.github.io/KevinBeLLM/
-
-https://assistant.kevin-bell.com/
 
 <p align="left"><a href="#readme-top">back to top</a></p>

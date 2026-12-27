@@ -232,13 +232,6 @@ nav a:hover {
   color: var(--text);
 }
 
-.nav-launch {
-  padding: 8px 14px;
-  color: var(--green-strong);
-  border: 1px solid var(--line-bright);
-  border-radius: 999px;
-}
-
 .header-tools {
   display: flex;
   align-items: center;
@@ -410,16 +403,6 @@ h1 em {
 
 .button-primary:hover {
   background: var(--green-fill-hover);
-}
-
-.button-secondary {
-  color: var(--text-soft);
-  background: var(--wash);
-  border-color: var(--line);
-}
-
-.button-secondary:hover {
-  border-color: var(--line-bright);
 }
 
 .access-note {
@@ -634,8 +617,7 @@ h1 em {
 }
 
 .section-heading h2,
-.boundary-card h2,
-.final-cta h2 {
+.boundary-card h2 {
   max-width: 720px;
   margin-bottom: 0;
   font-size: clamp(2.15rem, 4.7vw, 4rem);
@@ -967,23 +949,6 @@ h1 em {
   border-top: 1px solid var(--line);
 }
 
-.final-cta {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.final-cta h2 {
-  margin-bottom: 18px;
-}
-
-.final-cta > p:not(.kicker) {
-  max-width: 590px;
-  margin-bottom: 28px;
-  color: var(--muted);
-}
-
 footer {
   display: flex;
   align-items: flex-end;
@@ -1019,7 +984,7 @@ footer p {
 }
 
 @media (max-width: 940px) {
-  nav > a:not(.nav-launch) {
+  nav {
     display: none;
   }
 
@@ -1094,11 +1059,6 @@ footer p {
 
   .brand {
     font-size: 0.92rem;
-  }
-
-  .nav-launch {
-    padding: 7px 10px;
-    font-size: 0.75rem;
   }
 
   .header-tools {
@@ -1237,12 +1197,6 @@ footer p {
   .footer-meta a {
     margin-right: 10px;
     margin-left: 0;
-  }
-}
-
-@media (max-width: 480px) {
-  .site-header .brand span {
-    display: none;
   }
 }
 

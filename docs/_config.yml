@@ -3,7 +3,7 @@ title: "KevinBeLLM"
 description: "A private local-GPU AI workspace with controlled live-web tools."
 lang: "en-US"
 
-# GitHub Pages configuration only. The authenticated assistant URL is kept as
-# plain HTML in index.html so the page also works without a Jekyll build.
+# GitHub Pages configuration only. The page itself is plain HTML in index.html,
+# so it also works without a Jekyll build.
 exclude:
   - README.md
