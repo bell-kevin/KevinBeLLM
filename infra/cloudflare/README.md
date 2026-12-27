@@ -15,8 +15,8 @@ Quick Tunnel for this deployment.
 ## Security boundary
 
 ```text
-public GitHub Pages site
-        | link only; no credentials or application traffic
+your browser
+        | HTTPS
         v
 assistant.example.com
         | Cloudflare Access: narrowly scoped owner identity
@@ -284,8 +284,8 @@ as a phone with Wi-Fi disabled:
 5. Sign out of both layers and confirm a new private session is challenged.
 6. From another LAN device, verify Machine A's port 3000 is not reachable by its
    LAN address. Also verify there is no router port-forward for 3000 or 8080.
-7. Confirm every public **Open assistant** link uses only the hostname that
-   passed these checks.
+7. If a public page links to the assistant, confirm the link uses only the
+   hostname that passed these checks.
 
 If an unauthenticated request reaches KevinBeLLM, immediately stop the connector
 and disable or remove the published route before correcting Access:

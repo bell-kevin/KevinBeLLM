@@ -10,22 +10,14 @@ the browser's localStorage and makes no network requests.
 
 The page explains the Qwen3.8-27B Q5_K_S service and its fully GPU-resident
 model, xhigh reasoning profile, clearly qualified local quality measurements,
-and RTX 3060 plus RTX 3070 deployment in the single owned host. It links
-authorized users to the protected assistant at:
+and RTX 3060 plus RTX 3070 deployment in the single owned host.
 
-```text
-https://assistant.kevin-bell.com/
-```
-
-GitHub Pages does not host the assistant or perform authentication. The launch
-link must reach Cloudflare Access first; after that identity check, KevinBeLLM
-requires its own application login. Keep the hostname synchronized with the
-outbound Cloudflare Tunnel route if the deployment address changes.
+GitHub Pages does not host the assistant or perform authentication. The page
+does not link to the assistant either: only its owner can sign in there, so the
+link would lead visitors to a locked page.
 
 The repository publishes from the `main` branch's `/docs` directory. Before
-publishing, validate the page at narrow and wide viewport sizes and confirm that
-every **Open assistant** link reaches Cloudflare Access—not the KevinBeLLM
-origin directly.
+publishing, validate the page at narrow and wide viewport sizes.
 
 Do not add uptime badges, unlock-state indicators, internal addresses, tunnel
 identifiers, service logs, or client-side authentication to this public site.
