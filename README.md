@@ -290,11 +290,8 @@ upgrade notes.
 
 ## Cold boots and remote availability
 
-The server uses full-disk encryption. After power loss or shutdown, someone must
-physically switch on the server and enter its LUKS passphrase; Wake-on-LAN and
-SSH cannot bypass that pre-boot step. Once it is unlocked, enabled user services
-can restore inference, the app, and the outbound connector without a graphical
-login.
+The server uses full-disk encryption. Once it is up, enabled user services restore
+inference, the app, and the outbound connector without a graphical login.
 
 This repository intentionally does not publish current uptime, unlock state,
 model availability, internal addresses, or service health.

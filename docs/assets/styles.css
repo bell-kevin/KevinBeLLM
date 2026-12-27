@@ -817,43 +817,6 @@ h1 em {
   color: var(--text-soft);
 }
 
-.boot-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  margin-top: 40px;
-  padding: 24px 26px;
-  color: var(--muted);
-  background: var(--blue-tint);
-  border: 1px solid var(--blue-tint-line);
-  border-radius: 14px;
-}
-
-.boot-icon {
-  display: grid;
-  flex: 0 0 39px;
-  place-items: center;
-  width: 39px;
-  height: 39px;
-  color: var(--blue-text);
-  background: var(--blue-tint-strong);
-  border: 1px solid var(--blue-tint-line);
-  border-radius: 10px;
-  font-size: 1.15rem;
-}
-
-.boot-note strong {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-soft);
-  font-size: 0.88rem;
-}
-
-.boot-note p {
-  margin: 0;
-  font-size: 0.8rem;
-}
-
 .flow {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
@@ -1143,10 +1106,6 @@ footer p {
 
   .host-card dl > div {
     grid-template-columns: 78px minmax(0, 1fr);
-  }
-
-  .boot-note {
-    padding: 20px;
   }
 
   .section-heading {
