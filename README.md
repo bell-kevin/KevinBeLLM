@@ -26,8 +26,6 @@ answers your questions, looks things up when it needs to, and shows its sources.
 
 https://bell-kevin.github.io/KevinBeLLM/
 
-https://assistant.kevin-bell.com/
-
 ## Run it on your own computer
 
 You need:
