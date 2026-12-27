@@ -61,3 +61,31 @@ cluster_env_value() {
 cluster_sed_escape_replacement() {
   printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
 }
+
+# The pinned llama.cpp build lives under one of these two directories. The first
+# belongs to the project's own server, whose build targets its exact processor.
+readonly CLUSTER_REFERENCE_LLAMA_DIR="${HOME:-/nonexistent}/.local/opt/llama.cpp-b10451-bdver2"
+readonly CLUSTER_GENERIC_LLAMA_DIR="${HOME:-/nonexistent}/.local/opt/llama.cpp-b10451"
+
+cluster_gpu_query() {
+  # One line per NVIDIA card, in PCI order. Prints nothing without a working one.
+  command -v nvidia-smi >/dev/null 2>&1 || return 0
+  nvidia-smi --query-gpu="$1" --format=csv,noheader,nounits 2>/dev/null || true
+}
+
+# Whether this is the project's own server (FX-8370, RTX 3060 12 GB, RTX 3070),
+# whose measured build, settings, and unit fit no other computer. An existing
+# reference build settles it, so a driver that is down cannot change the answer.
+cluster_is_reference_host() {
+  [[ ! -d "${CLUSTER_REFERENCE_LLAMA_DIR}" ]] || return 0
+  grep -qF 'FX(tm)-8370' /proc/cpuinfo 2>/dev/null || return 1
+  [[ "$(cluster_gpu_query name)" == 'NVIDIA GeForce RTX 3060'$'\n''NVIDIA GeForce RTX 3070' ]]
+}
+
+cluster_default_llama_dir() {
+  if cluster_is_reference_host; then
+    printf '%s' "${CLUSTER_REFERENCE_LLAMA_DIR}"
+  else
+    printf '%s' "${CLUSTER_GENERIC_LLAMA_DIR}"
+  fi
+}

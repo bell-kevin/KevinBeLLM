@@ -10,18 +10,20 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 preset='27b-q5_k_s'
 output_file=''
 verify_only=0
+print_path=0
 
 usage() {
   cat <<EOF
-Usage: download-model.sh [--preset NAME] [--output PATH] [--verify-only]
+Usage: download-model.sh [--preset NAME] [--output PATH] [--verify-only | --print-path]
 
 Presets:
-  27b-q5_k_s    Qwen3.8-27B UD-Q5_K_S (default; measured quality preset)
-  27b-iq4_xs    Qwen3.8-27B UD-IQ4_XS (faster, smaller fallback)
+  27b-q5_k_s    Qwen3.8-27B UD-Q5_K_S (default; measured quality preset, 18.7 GB)
+  27b-iq4_xs    Qwen3.8-27B UD-IQ4_XS (faster, smaller fallback, 14.3 GB)
 
 Downloads the selected artifact at an immutable revision, then verifies both
 byte count and SHA-256. A .part file is kept for safe resume after an
-interruption. --verify-only performs no network access.
+interruption. --verify-only performs no network access. --print-path only
+prints where the preset is or would be saved.
 EOF
 }
 
@@ -39,6 +41,10 @@ while (($#)); do
       ;;
     --verify-only)
       verify_only=1
+      shift
+      ;;
+    --print-path)
+      print_path=1
       shift
       ;;
     -h|--help)
@@ -72,6 +78,10 @@ case "${preset}" in
 esac
 readonly model_repo model_revision model_filename model_bytes model_sha256
 output_file="${output_file:-${HOME}/models/${model_filename}}"
+if ((print_path)); then
+  printf '%s\n' "${output_file}"
+  exit 0
+fi
 
 cluster_require_non_root
 cluster_require_command sha256sum

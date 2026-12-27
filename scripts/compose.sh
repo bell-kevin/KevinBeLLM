@@ -36,7 +36,7 @@ if [[ "${engine}" == "podman" ]]; then
   fi
   if [[ -z "${podman_compose_bin}" ]]; then
     echo "Podman is installed, but podman-compose is unavailable." >&2
-    echo "Install podman-compose >= 1.4.1; implicit providers are not used." >&2
+    echo "Install podman-compose >= 1.4.1, for example with: pipx install podman-compose" >&2
     exit 1
   fi
 

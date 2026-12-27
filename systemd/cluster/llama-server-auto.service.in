@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+[Unit]
+Description=KevinBeLLM standalone llama.cpp inference
+Documentation=https://github.com/ggml-org/llama.cpp/tree/b10451/tools/server
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# For any computer except the project's own server, whose measured layout is in
+# llama-server.service.in. llama.cpp measures the free memory of each card when
+# it starts, puts as many model layers there as fit, and runs the rest on the
+# processor. That only works while the layer count, the tensor split, and the
+# tensor overrides are left unset, so this unit must not pass them.
+EnvironmentFile=@STANDALONE_ENV@
+# b10451 auto-loads /etc/llama.cpp/config.ini and an XDG/HOME-derived user
+# config before parsing CLI options. Remove redirectable home/config variables;
+# getpwuid then resolves %h/.config, which is inaccessible below.
+UnsetEnvironment=XDG_CONFIG_HOME HOME LLAMA_ARG_HF_REPO LLAMA_ARG_HF_FILE LLAMA_ARG_MODEL_URL LLAMA_ARG_DOCKER_REPO LLAMA_ARG_MODELS_PRESET LLAMA_ARG_MODELS_DIR
+ExecStartPre=/usr/bin/test -r "${MODEL_PATH}"
+# The endpoint and disabled auxiliary surfaces are fixed and cannot be changed
+# through standalone.env.
+ExecStart=/usr/bin/env -i CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=${KEVINBELLM_LLAMA_CUDA_DEVICES} "@LLAMA_SERVER_BIN@" --model ${MODEL_PATH} --alias ${LLAMA_MODEL_ALIAS} --host 127.0.0.1 --port 8080 --offline --no-agent --ctx-size ${KEVINBELLM_LLAMA_CTX_SIZE} --batch-size ${KEVINBELLM_LLAMA_BATCH_SIZE} --ubatch-size ${KEVINBELLM_LLAMA_UBATCH_SIZE} --parallel 1 --device ${KEVINBELLM_LLAMA_DEVICE_LIST} --fit on --fit-target ${KEVINBELLM_LLAMA_FIT_TARGET} --cache-type-k ${KEVINBELLM_LLAMA_CACHE_TYPE_K} --cache-type-v ${KEVINBELLM_LLAMA_CACHE_TYPE_V} --flash-attn on --load-mode mmap --no-mmproj --no-webui --no-slots --reasoning-effort xhigh --reasoning-preserve --ctx-checkpoints ${KEVINBELLM_LLAMA_CTX_CHECKPOINTS} --cache-ram ${KEVINBELLM_LLAMA_CACHE_RAM} --spec-type ${KEVINBELLM_LLAMA_SPEC_TYPE} --spec-draft-n-max ${KEVINBELLM_LLAMA_SPEC_DRAFT_N_MAX} --spec-draft-p-min ${KEVINBELLM_LLAMA_SPEC_DRAFT_P_MIN}
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=0
+TimeoutStopSec=120
+UMask=0077
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectControlGroups=true
+ProtectKernelTunables=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+LockPersonality=true
+# Ubuntu's user manager rejects capability-changing directives such as
+# CapabilityBoundingSet=, ProtectClock=, ProtectKernelModules=, and
+# ProtectKernelLogs= with status 218/CAPABILITIES. This service is already an
+# unprivileged user process, and NoNewPrivileges prevents gaining capabilities.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+ReadWritePaths=-%h/.cache/llama.cpp
+InaccessiblePaths=-%h/.ssh -%h/.gnupg -%h/.config -/etc/llama.cpp
+
+[Install]
+WantedBy=default.target

@@ -36,7 +36,7 @@ start_service() {
   fi
   if ! systemctl --user start "${unit_name}"; then
     echo "Could not start ${unit_name}." >&2
-    echo "Install the standalone Machine A service described in infra/cluster/README.md." >&2
+    echo "Install it first: see \"Run it on your own computer\" in README.md." >&2
     return 1
   fi
 }
